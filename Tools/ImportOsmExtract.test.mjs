@@ -3,11 +3,29 @@ import test from "node:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { countryContains, featureToElement, readFeatures, snapshotFromFeatures, validateExtractTime } from "./ImportOsmExtract.mjs";
+import { countryContains, featureToElement, readFeatures, resolveExtractDownload, snapshotFromFeatures, validateExtractTime } from "./ImportOsmExtract.mjs";
 import { catalogFromSnapshot } from "./RefreshOtherStores.mjs";
 
 const timestamp = "2026-12-06T00:00:00Z";
 const now = Date.parse("2026-12-06T15:00:00Z");
+
+test("pins the dated extract over HTTPS without accepting foreign redirects", async () => {
+  const calls = [];
+  const result = await resolveExtractDownload(async (url, options) => {
+    calls.push(url.toString());
+    assert.equal(options.method, "HEAD");
+    assert.equal(options.redirect, "manual");
+    return calls.length === 1
+      ? new Response(null, { status: 307, headers: { Location: "http://download.geofabrik.de/europe/poland/poland-261205.osm.pbf" } })
+      : new Response(null, { status: 200 });
+  });
+  assert.equal(result, "https://download.geofabrik.de/europe/poland/poland-261205.osm.pbf");
+  assert.ok(calls.every((url) => url.startsWith("https://")));
+  for (const location of ["https://evil.example/secret", "file:///etc/passwd", "https://download.geofabrik.de/other-file"]) {
+    await assert.rejects(resolveExtractDownload(async () => new Response(null, { status: 307, headers: { location } })), /Unsafe/);
+  }
+  await assert.rejects(resolveExtractDownload(async () => new Response(null, { status: 403 })), /HTTP 403/);
+});
 const square = (minX, minY, maxX, maxY) => [[minX, minY], [maxX, minY], [maxX, maxY], [minX, maxY], [minX, minY]];
 const boundary = {
   type: "Feature", properties: { "@type": "relation", "@id": 49715, "ISO3166-1": "PL", admin_level: "2" },

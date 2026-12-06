@@ -5,6 +5,28 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { detectChain } from "./RefreshOtherStores.mjs";
 
+export async function resolveExtractDownload(fetchImplementation = fetch) {
+  let url = new URL("https://download.geofabrik.de/europe/poland/poland-latest.osm.pbf");
+  for (let redirects = 0; redirects < 4; redirects += 1) {
+    const response = await fetchImplementation(url, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(30_000) });
+    if (response.ok) return url.toString();
+    if (![301, 302, 303, 307, 308].includes(response.status)) throw new Error(`Extract HEAD returned HTTP ${response.status}`);
+    const location = response.headers.get("location");
+    if (!location) throw new Error("Missing extract redirect");
+    const next = new URL(location, url);
+    if (!["http:", "https:"].includes(next.protocol) || next.hostname !== "download.geofabrik.de"
+      || next.port || next.username || next.password || next.search || next.hash
+      || !/^\/europe\/poland\/poland-(latest|\d{6})\.osm\.pbf$/.test(next.pathname)) {
+      throw new Error("Unsafe extract redirect");
+    }
+    // Geofabrik advertises HTTP in its dated-file redirect. Keep the same
+    // official host/path but require HTTPS throughout, including the checksum.
+    next.protocol = "https:";
+    url = next;
+  }
+  throw new Error("Too many extract redirects");
+}
+
 export function validateExtractTime(value, now = Date.now()) {
   const timestamp = Date.parse(value);
   if (!Number.isFinite(timestamp) || timestamp > now + 5 * 60_000 || now - timestamp > 72 * 3_600_000) {
@@ -125,9 +147,13 @@ export async function* readFeatures(filename) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  if (process.argv[2] === "--resolve-download") {
+    console.log(await resolveExtractDownload());
+  } else {
   const [input, timestamp, output] = process.argv.slice(2);
   if (!input || !timestamp || !output) throw new Error("Usage: ImportOsmExtract.mjs input.geojsonseq timestamp output.json");
   const snapshot = await snapshotFromFeatures(readFeatures(input), timestamp);
   fs.writeFileSync(output, JSON.stringify(snapshot));
   console.log(JSON.stringify({ source: "Geofabrik Poland daily extract", snapshotAt: timestamp, elements: snapshot.elements.length }));
+  }
 }
