@@ -4,15 +4,17 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 temporary="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/zabhop-osm-extract.XXXXXX")"
 trap 'rm -rf "$temporary"' EXIT
 pbf="$temporary/poland-latest.osm.pbf"
-base="https://download.geofabrik.de/europe"
+base="https://download.geofabrik.de/europe/poland"
 
 # Large source files stay on the CI runner and are removed after the import.
 # No extract, raw tags or tooling is added to the app or published on Pages.
-curl --fail --location --retry 2 --retry-delay 20 --connect-timeout 30 --max-time 900 \
+curl --fail --location --proto '=https' --proto-redir '=https' \
+  --retry 2 --retry-connrefused --retry-delay 20 --connect-timeout 30 --max-time 900 \
   "$base/poland-latest.osm.pbf.md5" --output "$temporary/checksum.md5"
 expected="$(awk 'NR == 1 {print $1}' "$temporary/checksum.md5")"
 [[ "$expected" =~ ^[0-9a-fA-F]{32}$ ]] || { echo "Invalid extract checksum" >&2; exit 1; }
-curl --fail --location --retry 2 --retry-delay 20 --connect-timeout 30 --max-time 900 \
+curl --fail --location --proto '=https' --proto-redir '=https' \
+  --retry 2 --retry-connrefused --retry-delay 20 --connect-timeout 30 --max-time 900 \
   "$base/poland-latest.osm.pbf" --output "$pbf"
 printf '%s  %s\n' "$expected" "$pbf" | md5sum --check
 timestamp="$(osmium fileinfo -g header.option.osmosis_replication_timestamp "$pbf")"
