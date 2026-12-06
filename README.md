@@ -29,6 +29,8 @@ Pobieranie Żabki ma limit 30 sekund na próbę i maksymalnie cztery próby (prz
 
 Importer Żabki obsługuje zarówno starsze rekordy `storeId`/`active`, jak i publiczny format lokalizatora z grudnia 2026 (`locationId`/`isNano`, bez wewnętrznych flag). Nowy katalog używa identyfikatorów lokalizacji ze źródła; format sześciu pól odczytywany przez aplikację nie zmienia się. Nieznany schemat nadal zatrzymuje publikację. Planowane, ukryte i jawnie nieaktywne sklepy są pomijane. Powtórzone `locationId` są scalane tylko przy identycznym adresie i współrzędnych; sprzeczne godziny danego dnia stają się niepotwierdzone. Konflikt lokalizacji zatrzymuje import. Diagnostyka podaje liczby rozpoznanych, pominiętych i scalonych wpisów bez kopiowania surowych danych źródłowych.
 
+Jeśli wszystkie próby Overpass zawiodą, workflow korzysta z [dziennego wyciągu Polski Geofabrik](https://download.geofabrik.de/europe/poland.html). Pobranie około 2 GB i przetwarzanie przez Osmium odbywa się wyłącznie na tymczasowym runnerze GitHub; plik jest usuwany po zakończeniu. Sprawdzane są suma pliku oraz timestamp danych (maksymalnie 72 godziny). Import zachowuje identyfikatory OSM, filtruje sklepy według rzeczywistej granicy Polski z danych OSM i ponownie stosuje dotychczasowe progi jakości całej bazy i każdej sieci. Niepełny import awaryjny także blokuje publikację. Użytkownicy nadal pobierają tylko wynikowy mały katalog, wyłącznie gdy zmieni się jego suma kontrolna. Parametr `force_extract=true` przy ręcznym uruchomieniu workflow pozwala sprawdzić źródło awaryjne bez wcześniejszych zapytań Overpass.
+
 Ręczne sprawdzenie i odświeżenie:
 
 ```sh

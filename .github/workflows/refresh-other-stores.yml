@@ -6,11 +6,18 @@ on:
       - main
     paths:
       - "Tools/RefreshOtherStores.mjs"
+      - "Tools/RefreshOtherStoresFromExtract.sh"
+      - "Tools/ImportOsmExtract.mjs"
       - ".github/workflows/refresh-other-stores.yml"
   schedule:
     # A second-day recovery window when public OSM servers are overloaded.
     - cron: "43 2 * * 3,4"
   workflow_dispatch:
+    inputs:
+      force_extract:
+        description: "Use the Geofabrik recovery source directly"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -31,9 +38,18 @@ jobs:
         with:
           node-version: 22
       - name: Verify catalog recovery safeguards
-        run: node --test Tools/RefreshOtherStores.test.mjs
+        run: node --test Tools/RefreshOtherStores.test.mjs Tools/ImportOsmExtract.test.mjs
       - name: Fetch and validate current OpenStreetMap stores
+        id: overpass
+        if: ${{ !inputs.force_extract }}
+        continue-on-error: true
         run: node Tools/RefreshOtherStores.mjs
+      - name: Recover from a daily Poland extract if Overpass is unavailable
+        if: ${{ inputs.force_extract || steps.overpass.outcome == 'failure' }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends osmium-tool
+          bash Tools/RefreshOtherStoresFromExtract.sh
       - name: Verify the public manifest and bundled iOS catalog
         run: node Tools/ValidateCatalogs.mjs --other
       - name: Commit changed catalog
