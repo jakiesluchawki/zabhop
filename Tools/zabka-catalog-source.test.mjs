@@ -17,6 +17,62 @@ const feed = (count = 13_302) => Array.from({ length: count }, (_, i) => ({
   openingHours: { "mon-sat": "06:00:00 - 23:00:00", sun: "09:00:00 - 20:00:00" }
 }));
 const ok = (data = feed()) => ({ ok: true, json: async () => data });
+const locatorFeed = () => feed().map(({ storeId, active, isVisible, ...store }, i) => ({
+  ...store, locationId: `ID${String(i).padStart(5, "0")}`, isNano: false
+}));
+
+test("accepts the December public locator without the removed internal fields", () => {
+  const records = locatorFeed();
+  records[0].locationId = "ID0A002";
+  records[0].isNano = true;
+  const { rows, stats } = buildOfficialCatalog(records, options);
+  assert.equal(rows.length, 13_302);
+  assert.equal(stats.locatorRows, 13_302);
+  assert.equal(stats.legacyRows, 0);
+  assert.ok(rows.some(([id]) => id === "ID0A002"));
+  assert.ok(rows.every((row) => row.length === 6));
+});
+
+test("new schema still excludes planned, hidden and explicitly inactive stores", () => {
+  const records = locatorFeed();
+  records.push(...[
+    { locatorPlanned: true }, { locatorPlanned: " TRUE " }, { active: false },
+    { active: "false" }, { isVisible: false }, { isVisible: "false" }
+  ].map((patch) => ({ ...records[0], ...patch })));
+  const { rows, stats } = buildOfficialCatalog(records, options);
+  assert.equal(rows.length, 13_302);
+  assert.equal(stats.excludedRows, 6);
+});
+
+test("unknown schema or active flag cannot silently become an active store", () => {
+  for (const patch of [{ active: undefined }, { active: "yes" }, { storeId: undefined }]) {
+    const records = feed(); Object.assign(records[0], patch);
+    assert.throws(() => buildOfficialCatalog(records, options), /Unrecognized/);
+  }
+  for (const patch of [{ locationId: "bad" }, { isNano: undefined }, { active: 1 }]) {
+    const records = locatorFeed(); Object.assign(records[0], patch);
+    assert.throws(() => buildOfficialCatalog(records, options), /Unrecognized/);
+  }
+});
+
+test("deduplicates only identical physical locations, and makes conflicting hours unknown", () => {
+  const records = locatorFeed();
+  const duplicate = { ...records[0], openingHours: { ...records[0].openingHours, sun: false } };
+  records.push(duplicate, records[0]);
+  const result = buildOfficialCatalog(records, options);
+  assert.equal(result.rows.length, 13_302);
+  assert.equal(result.stats.duplicateRows, 2);
+  const row = result.rows.find(([id]) => id === records[0].locationId);
+  assert.equal(row[5][6], null);
+  assert.deepEqual(row[5][0], normalizeOfficialHours(records[0].openingHours)[0]);
+  assert.deepEqual(result.rows, buildOfficialCatalog(records.toReversed(), options).rows);
+  const identical = locatorFeed(); identical.push(identical[0]);
+  assert.equal(buildOfficialCatalog(identical, options).stats.conflictingHours, 0);
+  for (const patch of [{ lat: 53 }, { street: "Different 2" }, { town: "Another town" }]) {
+    const conflicting = locatorFeed(); conflicting.push({ ...conflicting[0], ...patch });
+    assert.throws(() => buildOfficialCatalog(conflicting, options), /conflicting duplicate IDs/);
+  }
+});
 
 function harness(responses, overrides = {}) {
   const calls = [], delays = [], warnings = [];
@@ -62,7 +118,7 @@ test("rejects significant shrink, invalid shapes, duplicate IDs and invalid coor
     assert.throws(() => buildOfficialCatalog(records, options), /invalid IDs or coordinates/);
   }
   const duplicate = feed(); duplicate[0].storeId = duplicate[1].storeId;
-  assert.throws(() => buildOfficialCatalog(duplicate, options), /unique IDs/);
+  assert.throws(() => buildOfficialCatalog(duplicate, options), /duplicate IDs/);
 });
 
 test("normalizes active flags and excludes hidden, planned and inactive stores", () => {

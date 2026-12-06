@@ -25,6 +25,8 @@ Oba procesy aktualizują jednocześnie katalog publiczny, manifest oraz bazę do
 
 Pobieranie Żabki ma limit 30 sekund na próbę i maksymalnie cztery próby (przerwy 5, 15 i 45 sekund). Ponawiane są także odpowiedzi HTTP 200 z niepełną bazą lub uszkodzonym JSON-em. Kolejne próby żądają świeżych danych pod adresem z unikalnym parametrem cache. Po wyczerpaniu prób proces zgłasza błąd i pozostawia ostatnią poprawną bazę; nie obniża progów bezpieczeństwa. Logi zawierają liczby rekordów, a nie pełne rekordy źródłowe.
 
+Importer Żabki obsługuje zarówno starsze rekordy `storeId`/`active`, jak i publiczny format lokalizatora z grudnia 2026 (`locationId`/`isNano`, bez wewnętrznych flag). Nowy katalog używa identyfikatorów lokalizacji ze źródła; format sześciu pól odczytywany przez aplikację nie zmienia się. Nieznany schemat nadal zatrzymuje publikację. Planowane, ukryte i jawnie nieaktywne sklepy są pomijane. Powtórzone `locationId` są scalane tylko przy identycznym adresie i współrzędnych; sprzeczne godziny danego dnia stają się niepotwierdzone. Konflikt lokalizacji zatrzymuje import. Diagnostyka podaje liczby rozpoznanych, pominiętych i scalonych wpisów bez kopiowania surowych danych źródłowych.
+
 Ręczne sprawdzenie i odświeżenie:
 
 ```sh

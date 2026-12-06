@@ -1,6 +1,6 @@
 export const officialURL = "https://www.zabka.pl/app/uploads/locator-store-data.json";
 const retryableStatuses = new Set([403, 408, 425, 429, 500, 502, 503, 504]);
-const flag = (value) => typeof value === "string" ? value.toLowerCase() : value;
+const flag = (value) => typeof value === "string" ? value.trim().toLowerCase() : value;
 const isTrue = (value) => flag(value) === true || flag(value) === "true";
 const isFalse = (value) => flag(value) === false || flag(value) === "false";
 const cleanAddress = (value) => String(value || "")
@@ -8,14 +8,46 @@ const cleanAddress = (value) => String(value || "")
 
 export function buildOfficialCatalog(official, { previousCount, normalizeHours }) {
   if (!Array.isArray(official)) throw new Error("Official Żabka feed is not an array");
-  const current = official.filter((store) => isTrue(store?.active)
-    && !isFalse(store?.isVisible) && !isTrue(store?.locatorPlanned));
-  const rows = current.map((store) => [
-    store.storeId, Number(store.lat), Number(store.lon),
-    cleanAddress(store.street), cleanAddress(store.town), normalizeHours(store.openingHours)
-  ]);
-  const stats = { sourceRows: official.length, candidateRows: rows.length, previousCount };
+  const stats = { sourceRows: official.length, candidateRows: 0, previousCount,
+    legacyRows: 0, locatorRows: 0, excludedRows: 0, duplicateRows: 0, conflictingHours: 0 };
   const reject = (reason) => { throw new Error(`${reason}; ${JSON.stringify(stats)}`); };
+  const byId = new Map();
+  for (const store of official) {
+    if (!store || typeof store !== "object" || Array.isArray(store)) reject("Unrecognized Żabka record schema");
+    if (isTrue(store.locatorPlanned) || isFalse(store.isVisible) || isFalse(store.active)) {
+      stats.excludedRows += 1;
+      continue;
+    }
+    // Since December 2026 the public locator omits active/storeId/isVisible.
+    // Recognize its explicit schema, not every record with a missing active flag.
+    const locator = typeof store.locationId === "string" && /^ID[0-9A-Z]+$/.test(store.locationId)
+      && typeof store.isNano === "boolean";
+    const legacy = typeof store.storeId === "string" && isTrue(store.active);
+    if (!locator && !legacy) reject("Unrecognized Żabka record schema");
+    if (store.active !== undefined && !isTrue(store.active)) reject("Unrecognized Żabka active flag");
+    stats[locator ? "locatorRows" : "legacyRows"] += 1;
+    stats.candidateRows += 1;
+    const row = [locator ? store.locationId : store.storeId, Number(store.lat), Number(store.lon),
+      cleanAddress(store.street), cleanAddress(store.town), normalizeHours(store.openingHours)];
+    const existing = byId.get(row[0]);
+    if (existing) {
+      // Only the new locator is known to repeat physical locations. Never merge
+      // different addresses/coordinates or silently choose one set of hours.
+      if (!locator || JSON.stringify(existing.slice(0, 5)) !== JSON.stringify(row.slice(0, 5))) {
+        reject("Refusing conflicting duplicate IDs");
+      }
+      stats.duplicateRows += 1;
+      if (JSON.stringify(existing[5]) !== JSON.stringify(row[5])) {
+        stats.conflictingHours += 1;
+        existing[5] = existing[5] && row[5]
+          ? existing[5].map((day, i) => JSON.stringify(day) === JSON.stringify(row[5][i]) ? day : null)
+          : null;
+      }
+    } else {
+      byId.set(row[0], row);
+    }
+  }
+  const rows = [...byId.values()];
   if (rows.some(([id, lat, lon]) => typeof id !== "string" || !id.trim()
     || !Number.isFinite(lat) || lat < 48 || lat > 56
     || !Number.isFinite(lon) || lon < 13 || lon > 25)) {

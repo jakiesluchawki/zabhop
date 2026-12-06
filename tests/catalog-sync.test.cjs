@@ -150,6 +150,22 @@ test("verifies and persists a changed catalog so it remains available offline", 
   assert.deepEqual(await offlineManager.load("zabka"), JSON.parse(remote.body));
 });
 
+test("installs locator IDs and unknown conflicting hours without changing the app schema", async () => {
+  const local = fixture([["Z0002", 52.2, 21, "Test 1", "Testowo", null]]);
+  const rows = [["ID00002", 52.2, 21, "Test 1", "Testowo",
+    ["360-1380", "360-1380", "360-1380", "360-1380", "360-1380", "360-1380", null]]];
+  const remote = fixture(rows, "stores.json", "2026-12-06T15:00:00.000Z");
+  const { manager, cacheStorage, storage } = harness(local, remote);
+  await manager.load("zabka");
+  assert.equal(await manager.refresh("zabka"), true);
+  assert.deepEqual(manager.stateFor("zabka").rows, rows);
+  const offline = createCatalogManager({
+    fetch: async () => { throw new Error("offline"); }, cacheStorage, storage,
+    crypto: webcrypto, locationHref: "https://example.test/zabhop/", minimumStoreCount: 1
+  });
+  assert.deepEqual(await offline.load("zabka"), rows);
+});
+
 test("rejects corrupted remote catalogs and preserves the last trusted version", async () => {
   const local = fixture([["Z0001", 52.2, 21.0]]);
   const remote = fixture([["Z0001", 52.2, 21.0], ["Z0002", 52.3, 21.1]]);
