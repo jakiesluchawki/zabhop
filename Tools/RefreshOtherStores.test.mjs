@@ -10,6 +10,7 @@ import {
   buildOverpassQuery,
   catalogFromSnapshot,
   detectChain,
+  defaultEndpoints,
   fetchChainBatch,
   fetchOverpassBatches,
   hasFreshAllDayEvidence,
@@ -51,6 +52,39 @@ test("recognizes supported chains, coordinates and stable OSM IDs", () => {
   assert.equal(detectChain({ name: "Dinozaur zabawki" }), null);
   assert.equal(osmId({ type: "way", id: 123 }), "osm-w-123");
   assert.equal(osmId({ type: "relation", id: 321 }), "osm-r-321");
+});
+
+test("uses independent default operators instead of retrying the private.coffee alias", () => {
+  assert.deepEqual(defaultEndpoints, [
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter"
+  ]);
+});
+
+test("exponential backoff grows within bounds and respects longer Retry-After", () => {
+  const response = new Response("", { status: 502 });
+  assert.deepEqual([0, 1, 2, 3, 4].map((attempt) => overpassRetryDelay(response, 0, attempt)),
+    [7_000, 14_000, 28_000, 56_000, 60_000]);
+  assert.equal(overpassRetryDelay(new Response("", { headers: { "Retry-After": "30" } }), 0, 1), 30_000);
+  assert.equal(overpassRetryDelay(new Response("", { headers: { "Retry-After": "1" } }), 0, 1), 14_000);
+});
+
+test("HTML error pages with HTTP 200 are rejected before selecting a healthy backup", async () => {
+  const endpoints = ["https://primary.example/api/interpreter", "https://backup.example/api/interpreter"];
+  const result = await fetchChainBatch(overpassChainBatches[0], 1, 12, {
+    endpoints, pause: async () => {},
+    fetchImplementation: async (endpoint) => endpoint === endpoints[0]
+      ? new Response("<html>database unavailable</html>", { headers: { "Content-Type": "text/html" } })
+      : Response.json({ elements: [element(1)] })
+  });
+  assert.equal(result.source, endpoints[1]);
+});
+
+test("network failure diagnostics retain the cause without publishing partial results", async () => {
+  await assert.rejects(fetchChainBatch(overpassChainBatches[0], 1, 12, {
+    endpoints: ["https://primary.example/api/interpreter"], pause: async () => {},
+    fetchImplementation: async () => { throw new TypeError("fetch failed", { cause: { code: "ECONNRESET" } }); }
+  }), /fetch failed \(ECONNRESET\)/);
 });
 
 test("queries each store chain using exact indexed OSM tags instead of global regex scans", () => {
@@ -147,7 +181,7 @@ test("fails after bounded timeout retries instead of publishing an incomplete ch
     pause: async (delay) => pauses.push(delay)
   }), /Every Overpass provider failed for SPAR/);
   assert.deepEqual(calls, [...endpoints, ...endpoints]);
-  assert.deepEqual(pauses, [3_000]);
+  assert.deepEqual(pauses, [60_000]);
 });
 
 test("a partial timeout response cannot overwrite either catalog or its manifest", (t) => {
@@ -224,7 +258,7 @@ test("retries primary Overpass provider after temporary throttling before using 
   assert.equal(result.source, primary);
   assert.equal(result.snapshot.elements.length, 1);
   assert.deepEqual(calls, [primary, primary, primary]);
-  assert.deepEqual(pauses, [8_000, 7_000]);
+  assert.deepEqual(pauses, [8_000, 14_000]);
 });
 
 test("retries transient primary gateway failures before using backups", async () => {
@@ -273,7 +307,7 @@ test("falls back after bounded primary rate-limit retries", async () => {
 
   assert.equal(result.source, backup);
   assert.deepEqual(calls, [primary, primary, primary, backup]);
-  assert.deepEqual(pauses, [7_000, 7_000]);
+  assert.deepEqual(pauses, [7_000, 14_000]);
 });
 
 test("paces consecutive chain batches without delaying the first request", async () => {

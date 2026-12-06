@@ -8,7 +8,8 @@ on:
       - "Tools/RefreshOtherStores.mjs"
       - ".github/workflows/refresh-other-stores.yml"
   schedule:
-    - cron: "43 2 * * 3"
+    # A second-day recovery window when public OSM servers are overloaded.
+    - cron: "43 2 * * 3,4"
   workflow_dispatch:
 
 permissions:

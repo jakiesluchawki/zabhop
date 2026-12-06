@@ -28,9 +28,9 @@ const retryRounds = 2;
 const publicCatalogPath = path.join(root, "other-stores.json");
 const bundledCatalogPath = path.join(root, "ZabHop", "Resources", "other-stores.json");
 const manifestPath = path.join(root, "other-stores-manifest.json");
-const defaultEndpoints = [
+export const defaultEndpoints = [
   "https://overpass-api.de/api/interpreter",
-  "https://overpass.kumi.systems/api/interpreter",
+  // kumi.systems is the former name of private.coffee, not an independent backup.
   "https://overpass.private.coffee/api/interpreter"
 ];
 
@@ -323,23 +323,25 @@ function pauseFor(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
-export function overpassRetryDelay(response, now = Date.now()) {
+export function overpassRetryDelay(response, now = Date.now(), attempt = 0) {
+  const backoff = Math.min(maximumRateLimitRetryDelayMs,
+    defaultRateLimitRetryDelayMs * 2 ** Math.max(0, attempt));
   const retryAfter = response.headers?.get("retry-after")?.trim();
-  if (!retryAfter) return defaultRateLimitRetryDelayMs;
+  if (!retryAfter) return backoff;
 
   let milliseconds;
   if (/^\d+$/.test(retryAfter)) {
     milliseconds = Number(retryAfter) * 1_000;
   } else {
     const deadline = Date.parse(retryAfter);
-    if (!Number.isFinite(deadline)) return defaultRateLimitRetryDelayMs;
+    if (!Number.isFinite(deadline)) return backoff;
     milliseconds = deadline - now;
   }
 
-  if (!Number.isFinite(milliseconds)) return defaultRateLimitRetryDelayMs;
+  if (!Number.isFinite(milliseconds)) return backoff;
   return Math.min(
     maximumRateLimitRetryDelayMs,
-    Math.max(minimumRateLimitRetryDelayMs, milliseconds)
+    Math.max(minimumRateLimitRetryDelayMs, attempt > 0 ? backoff : 0, milliseconds)
   );
 }
 
@@ -406,7 +408,7 @@ export async function fetchChainBatch(batch, position, total, options = {}) {
             const shouldRetryHere = endpointIndex === 0
               && [429, 502, 503, 504].includes(response.status)
               && attempt + 1 < maximumAttempts;
-            const retryDelay = shouldRetryHere ? overpassRetryDelay(response, currentTime()) : null;
+            const retryDelay = shouldRetryHere ? overpassRetryDelay(response, currentTime(), attempt) : null;
             await response.body?.cancel();
 
             if (shouldRetryHere) {
@@ -421,14 +423,24 @@ export async function fetchChainBatch(batch, position, total, options = {}) {
 
             throw new Error(`HTTP ${response.status}`);
           }
-          const snapshot = await response.json();
+          const contentType = response.headers?.get("content-type") || "";
+          if (contentType && !/\bjson\b/i.test(contentType)) {
+            throw new Error(`non-JSON response (${contentType})`);
+          }
+          let snapshot;
+          try { snapshot = await response.json(); }
+          catch (error) {
+            if (error instanceof SyntaxError) throw new Error("invalid JSON response");
+            throw error;
+          }
           if (!Array.isArray(snapshot.elements)) throw new Error("response is missing store elements");
           if (snapshot.elements.length === 0) throw new Error("response contains no stores for this chain");
           if (snapshot.remark) throw new Error(`incomplete response: ${snapshot.remark}`);
           console.log(`[${position}/${total}] ${batch.chain}: ${snapshot.elements.length} OpenStreetMap records`);
           return { chain: batch.chain, source: endpoint, snapshot };
         } catch (error) {
-          const reason = `${host}: ${error.message}`;
+          const code = error.cause?.code || error.code;
+          const reason = `${host}: ${error.message}${code ? ` (${code})` : ""}`;
           failures.push(reason);
           console.warn(`OpenStreetMap batch ${batch.chain} failed; ${reason}`);
           break;
@@ -436,7 +448,7 @@ export async function fetchChainBatch(batch, position, total, options = {}) {
       }
     }
     if (round + 1 < retryRounds) {
-      const delay = (round + 1) * 3_000;
+      const delay = (round + 1) * 60_000;
       console.warn(`Retrying ${batch.chain} on all Overpass providers in ${delay / 1_000}s`);
       await pause(delay);
     }
