@@ -1,7 +1,8 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-10T17:51:40.937Z",
-  "sha256": "d78da105d4e9121c4759728dcb466bf5695ab43adb8686cc7d17a8fbb544f5af",
-  "storeCount": 15079,
-  "catalogPath": "other-stores.json"
+  "generatedAt": "2026-12-13T10:45:04.833Z",
+  "sha256": "f3d744a353cdc009d35ca65947adfaa5cb2b33a50bed6ad1d918ec23f07ff7fc",
+  "storeCount": 14953,
+  "catalogPath": "other-stores.json",
+  "sourceModifiedAt": "2026-12-13T02:20:20.000Z"
 }
