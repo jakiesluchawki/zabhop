@@ -12,6 +12,10 @@ Strona: https://jakiesluchawki.github.io/zabhop/planer-energylandia/
 - Widok trasy pokazuje następny punkt, jego opis, alternatywy i położenie na mapie. Odświeżenie kolejek po rozpoczęciu wycieczki nie układa przebytej trasy od nowa.
 - Wybrany dzień i zaliczenia są zapisywane lokalnie. Dane wersji WWW i aplikacji z App Store są oddzielne. Krótki link przekazuje kopię planu, nie synchronizuje postępu.
 
+### Uściślenie po zgłoszeniu 1.1 do Apple
+
+Wersja internetowa sprawdza kolejki podczas wizyty. Po 30 minutach od pomiaru nie używa go również przy przeliczaniu i wymianie atrakcji. Przy braku aktualizacji można przejść do Queue-Times. To zmiana po kompilacji iOS 20261213101530 (`1fd82fff37c5`); nie jest zdalnie wgrywana do aplikacji z App Store.
+
 ## Rozwój
 
 ```sh

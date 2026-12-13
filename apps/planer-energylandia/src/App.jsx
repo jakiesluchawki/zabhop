@@ -43,7 +43,7 @@ import {
   timeToMinutes,
   zoneLabel,
 } from "./planner.js";
-import { loadQueueTimes, queueForAttraction } from "./queues.js";
+import { latestQueueObservation, loadQueueTimes, queueForAttraction, queueRefreshNotice, QUEUE_SOURCE_URL } from "./queues.js";
 import {
   replacementOptionsForPlan,
   replacementTargetForPlan,
@@ -107,7 +107,7 @@ import { RainSafetyCard, WeatherStart } from "./WeatherStart.jsx";
 import { EntryStart } from "./EntryStart.jsx";
 import { VisitStatus } from "./VisitStatus.jsx";
 import { currentProgress, commitProgress } from "./visitProgress.js";
-import { keepStartedPlan, queueContext, visitContext } from "./visitContext.js";
+import { keepStartedPlan, queueContext, queueWindow, visitContext } from "./visitContext.js";
 import { AppInfoLinks } from "./AppInfoLinks.jsx";
 import { isLocalDemo } from "./native.js";
 import { appGeolocation, copyUrl, isNativeApp, listenNativeAppState, printPlan, PUBLIC_APP_URL, shareUrl } from "./native.js";
@@ -542,8 +542,7 @@ function Onboarding({
   setStep,
   onGenerate,
   queueStatus,
-  queueUpdatedAt,
-  queueFreshnessState,
+  queueObservationAt,
   onRefreshQueues,
   generationError,
   weatherAssessment,
@@ -617,11 +616,10 @@ function Onboarding({
   const canContinue = (step !== 0 || (validVisitDate && visitTimeValid && !officiallyClosed && insideOfficialHours))
     && (step !== 2 || (heightsValid && agesValid && guardians >= 1))
     && (step !== 5 || mealTimeValid);
-  const freshness = queueFreshness(queueUpdatedAt);
-  const queueIsUnconfirmed = queueFreshnessState === "stale"
-    || queueFreshnessState === "unknown"
-    || freshness.state === "stale"
-    || freshness.state === "unknown";
+  const queueUnavailable = queueWindow({
+    isToday: profile.visitStartDate === today, parkDay: selectedParkDay, nowMinutes: warsawMinutes(),
+  });
+  const freshness = queueFreshness(queueObservationAt);
   const goToStep = useCallback((nextStep) => {
     setStep(Math.max(0, Math.min(STEP_LABELS.length - 1, nextStep)));
   }, [setStep]);
@@ -842,8 +840,13 @@ function Onboarding({
             </div>
             <button className="edit-review" type="button" onClick={() => goToStep(0)}><PencilSimple size={18} /> Popraw odpowiedzi</button>
             {generationError && <div className="warning-note" role="alert"><WarningCircle size={21} weight="fill" /><span><strong>Nie ma teraz bezpiecznej trasy dla tych ustawień.</strong><br />{generationError}</span></div>}
-            <p className="data-status" role="status"><span className={queueStatus === "ready" && !queueIsUnconfirmed && freshness.state === "fresh" ? "ready" : ""} />{queueStatus === "loading" ? "Pobieram aktualne kolejki…" : queueStatus === "ready" ? `Migawka kolejek: ${freshness.label}${queueIsUnconfirmed ? " — dostępność i czasy nie są potwierdzone" : ""}.` : queueStatus === "stale" ? `Nie udało się odświeżyć; zachowuję ostatnią migawkę z ${freshness.label}.` : "Plan powstanie bez danych o kolejce."}</p>
-            <button className="edit-review" type="button" disabled={queueStatus === "loading"} onClick={onRefreshQueues}><Clock size={18} /> Odśwież kolejki</button>
+            <p className="data-status" role="status">{queueUnavailable ? queueUnavailable.label : <>
+              <span className={queueStatus === "ready" && freshness.state === "fresh" ? "ready" : ""} />
+              {queueStatus === "loading" ? "Sprawdzam kolejki…" : queueStatus === "ready" && freshness.state === "fresh"
+                ? `Najnowszy odczyt: ${freshness.label}. Nie każda atrakcja ma pomiar.`
+                : "Brak świeżych danych. W planie zostawimy zapas czasu."}
+            </>}</p>
+            {!queueUnavailable && <button className="edit-review" type="button" disabled={queueStatus === "loading"} onClick={onRefreshQueues}><Clock size={18} /> Odśwież kolejki</button>}
           </>
         )}
       </section>
@@ -939,15 +942,10 @@ function ReplacementSheet({
   const sheetRef = useRef(null);
   const closeRef = useRef(null);
   const target = replacementTargetForPlan(plan, request);
-  const options = useMemo(
-    () => replacementOptionsForPlan(plan, request, {
-      queueById,
-      queueSnapshotAt,
-      rejectedIds,
-      parkCalendar,
-    }),
-    [parkCalendar, plan, queueById, queueSnapshotAt, rejectedIds, request],
-  );
+  // An open sheet must age out readings too, even if the request failed.
+  const options = replacementOptionsForPlan(plan, request, {
+    queueById, queueSnapshotAt, rejectedIds, parkCalendar,
+  });
 
   useLayoutEffect(() => {
     const previouslyFocused = document.activeElement;
@@ -1004,7 +1002,7 @@ function ReplacementSheet({
                   <em>{zoneLabel(attraction.zone)}</em>
                   <h3>{attraction.name}</h3>
                   <p>{attractionLabel(attraction)}</p>
-                  <small>{reason}{queue?.freshness === "fresh" && Number.isFinite(queue.waitTime) ? ` · kolejka ${queue.waitTime} min` : ""}</small>
+                  <small>{reason}{Number.isFinite(queue?.waitTime) ? ` · ${queueContext(queue, { isToday: true }).label}` : ""}</small>
                 </div>
                 <button type="button" onClick={() => onReplace(attraction.id)}>Wybierz</button>
               </article>
@@ -1426,20 +1424,9 @@ function PlanView({
         : "Włącz GPS";
   const completedToday = dayAttractionIds.filter((id) => completedIds.includes(id)).length;
   const queueSnapshot = queueFreshness(plan.queueSnapshotAt);
-  const latestQueueSnapshot = queueFreshness(queues?.updatedAt ?? null);
-  const planSnapshotTime = Number(plan.queueSnapshotAt);
-  const latestSnapshotTime = Number(queues?.updatedAt);
-  const newerQueueSnapshot = liveQueuesApplyToSelectedDay
-    && Number.isFinite(planSnapshotTime)
-    && planSnapshotTime > 0
-    && Number.isFinite(latestSnapshotTime)
-    && latestSnapshotTime > planSnapshotTime + 60_000;
-  const queueSnapshotUnconfirmed = queueSnapshot.state === "stale"
-    || queueSnapshot.state === "unknown"
-    || (
-      latestSnapshotTime === planSnapshotTime
-      && ["stale", "unknown"].includes(queues?.freshness)
-    );
+  const queueUnavailable = queueWindow(queueContextOptions);
+  const refreshOnly = hasProgress || plan.profile?.visitStartDate < warsawDateKey();
+  const observationAt = queueUnavailable ? null : latestQueueObservation(queues);
   const trustedFirstRideQueue = liveQueuesApplyToSelectedDay
     && firstRideQueue?.freshness === "fresh"
     && firstRideQueue?.stale !== true;
@@ -1524,18 +1511,8 @@ function PlanView({
     if (reanalyzing) return;
     setReanalyzing(true);
     try {
-      const result = await onReanalyze(position, rejectedIds, completedIds);
-      if (result?.preserved) {
-        setNotice(result.status === "updated" ? "Kolejki odświeżone. Zaliczone punkty i godziny pozostają bez zmian." : "Brak nowszych danych. Rozpoczęta trasa pozostaje bez zmian.");
-      } else if (result?.status === "updated" && result.freshness === "fresh") {
-        setNotice("Plan przeliczony na świeżych kolejkach");
-      } else if (result?.status === "updated") {
-        setNotice("Plan przeliczony — kolejki mogą być nieaktualne");
-      } else if (result?.status === "retained") {
-        setNotice("Nie udało się odświeżyć; użyłem ostatniej migawki");
-      } else {
-        setNotice("Plan bez potwierdzonych, aktualnych kolejek");
-      }
+      const result = await onReanalyze(position, rejectedIds, completedIds, selectedDay, !queueUnavailable);
+      setNotice(queueRefreshNotice(result));
     } catch {
       setNotice("Nie udało się bezpiecznie przeliczyć planu");
     } finally {
@@ -1603,7 +1580,13 @@ function PlanView({
   return (
     <>
       <main className="plan-shell screen-app">
-        <header className="plan-topbar"><div><p className="eyebrow">PLAN DLA WAS</p><h1 ref={planHeadingRef} tabIndex="-1">Wasza Energylandia</h1></div><div className="plan-topbar-actions"><button type="button" onClick={handleReanalyze} disabled={reanalyzing}><ArrowClockwise className={reanalyzing ? "spin" : ""} size={17} /> {reanalyzing ? "Sprawdzam…" : hasProgress ? "Odśwież kolejki" : "Przelicz"}</button><button type="button" onClick={onEdit}><PencilSimple size={17} /> Zmień</button></div></header>
+        <header className="plan-topbar">
+          <div><p className="eyebrow">PLAN DLA WAS</p><h1 ref={planHeadingRef} tabIndex="-1">Wasza Energylandia</h1></div>
+          <div className="plan-topbar-actions">
+            {(!refreshOnly || !queueUnavailable) && <button type="button" onClick={handleReanalyze} disabled={reanalyzing}><ArrowClockwise className={reanalyzing ? "spin" : ""} size={17} /> {reanalyzing ? "Sprawdzam…" : refreshOnly ? "Odśwież kolejki" : "Przelicz"}</button>}
+            <button type="button" onClick={onEdit}><PencilSimple size={17} /> Zmień</button>
+          </div>
+        </header>
         {!plan.safety?.valid && <div className="safety-alert"><WarningCircle size={22} weight="fill" /><span><strong>Plan wymaga poprawy</strong><small>{plan.safety?.issues?.[0]}</small></span></div>}
         {plan.days.length > 1 && <nav className="day-tabs" aria-label="Dni planu">
           {plan.days.map((item, index) => (
@@ -1648,7 +1631,13 @@ function PlanView({
           <div className="day-stats"><span><Clock size={16} /> {day.stats.start}–{day.stats.end}</span><span><MapTrifold size={16} /> ~{day.stats.walkingMinutes} min marszu</span><span><CheckCircle size={16} /> {completedToday}/{dayAttractionIds.length}</span></div>
           {selectedDayOfficialHours && <p className="queue-snapshot">Oficjalne godziny tego dnia: {selectedParkDay.opensAt}–{selectedParkDay.closesAt} · {calendarFreshness.label}.{sharedPlanWindow ? ` Wspólny plan wszystkich dni: ${day.stats.start}–${day.stats.end}.` : ""} <a href={selectedParkDay.sourceUrl || OFFICIAL_PARK_CALENDAR_URL} target="_blank" rel="noreferrer">Kalendarz parku</a>.</p>}
           {selectedParkDay.state === "unknown" && parkCalendarStatus !== "loading" && <p className="queue-snapshot">Godziny działania w tym dniu nie są potwierdzone. <a href={OFFICIAL_PARK_CALENDAR_URL} target="_blank" rel="noreferrer">Sprawdź oficjalny kalendarz parku</a>.</p>}
-          <p className="queue-snapshot">{liveQueuesApplyToSelectedDay ? <>Plan ułożono na migawce: {queueSnapshot.label}{queueSnapshotUnconfirmed ? " — bez potwierdzenia dostępności atrakcji" : ""}. Aktualne kolejki pokazujemy osobno przy punktach.{queueStatus === "stale" ? " Nie udało się pobrać nowszej migawki." : newerQueueSnapshot ? ` Nowszy odczyt: ${latestQueueSnapshot.label}.` : ""}</> : "Dla przyszłego dnia nie udajemy dzisiejszych kolejek ani dostępności atrakcji."}</p>
+          <p className="queue-snapshot">{dayContext.state === "past" ? "Zapis zakończonej wizyty. Dzisiejsze kolejki nie dotyczą tej trasy." : queueUnavailable ? queueUnavailable.label : <>
+            {selectedDay === 0 && queueSnapshot.state !== "unknown" && <>Kopia dostępna przy planowaniu: {queueSnapshot.label}. </>}
+            {queueStatus === "loading" ? "Sprawdzam kolejki…" : observationAt
+              ? `Najnowszy odczyt: ${queueFreshness(observationAt).label}. Czas przy każdej atrakcji sprawdzamy osobno.`
+              : "Brak pomiarów z ostatnich 30 min. Czas w planie to zapas, nie bieżąca kolejka."}
+            {" "}<a href={QUEUE_SOURCE_URL} target="_blank" rel="noreferrer">Sprawdź w Queue-Times</a>
+          </>}</p>
         </section>
 
         <ShowSchedulePanel plan={plan} day={day} selectedDay={selectedDay} schedule={showSchedule} status={showStatus} onRefresh={onRefreshShows} onToggle={onToggleShows} />
@@ -1758,7 +1747,14 @@ export function App() {
   const lastWeatherRequestAtRef = useRef(0);
   const lastAntistormRequestAtRef = useRef(0);
   const sharedPlanReady = !shortHashPresent || shortLinkDismissed || Boolean(plan);
-  const needsQueues = sharedPlanReady && (screen === "onboarding" || screen === "plan");
+  const today = warsawDateKey();
+  const visitIncludesToday = screen === "onboarding"
+    ? step > 0 && profile.visitStartDate === today
+    : screen === "plan" && plan?.days.some((_, index) =>
+        offsetDateKey(plan.profile?.visitStartDate || today, index) === today);
+  const needsQueues = Boolean(sharedPlanReady && visitIncludesToday && !queueWindow({
+    isToday: true, parkDay: parkDayForDate(parkCalendar, today), nowMinutes: warsawMinutes(),
+  }));
   const needsShows = sharedPlanReady && (screen === "plan" || (screen === "onboarding" && profile.entertainment?.includeShows === true));
   const needsWeather = sharedPlanReady && (screen === "weather" || screen === "onboarding" || screen === "plan");
   const needsParkCalendar = needsWeather;
@@ -2081,7 +2077,7 @@ export function App() {
       ? ALL_ATTRACTIONS.filter((attraction) => !excluded.has(attraction.id))
       : ALL_ATTRACTIONS;
     const basePlan = buildUniversalPlan(
-      { ...safeProfile, queueSnapshotAt: queueData?.updatedAt ?? null },
+      { ...safeProfile, queueSnapshotAt: latestQueueObservation(queueData) },
       {
         attractions: availableAttractions,
         queueById: queueMapFor(queueData),
@@ -2103,7 +2099,7 @@ export function App() {
       window.scrollTo({ top: 0, behavior: "auto" });
       return;
     }
-    const nextPlan = buildPlanForProfile(profile, queues);
+    const nextPlan = buildPlanForProfile(profile, needsQueues ? queues : null);
     if (countPlanAttractions(nextPlan) === 0) {
       setGenerationError(nextPlan.safety?.issues?.[0] || "Podnieś limit kolejki, poluzuj tryb „spokojnie” lub sprawdź wzrost i wiek uczestników. Nie udostępnimy pustego linku udającego plan.");
       setStep(STEP_LABELS.length - 1);
@@ -2116,7 +2112,7 @@ export function App() {
     window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
     setScreen("plan");
     window.scrollTo({ top: 0, behavior: "instant" });
-  }, [buildPlanForProfile, parkCalendar, profile, queues]);
+  }, [buildPlanForProfile, needsQueues, parkCalendar, profile, queues]);
 
   const prepareFreshPlan = ({ dayCount = 1, startDate = null } = {}, backScreen = "entry") => {
     const freshProfile = normalizeDraftProfile({ ...DEFAULT_PROFILE, dayCount, visitStartDate: startDate || warsawDateKey() }, DEFAULT_PROFILE);
@@ -2134,16 +2130,21 @@ export function App() {
     window.scrollTo({ top: 0, behavior: "auto" });
   };
 
-  const reanalyze = async (currentPosition, excludedIds = [], completedIds = []) => {
+  const reanalyze = async (currentPosition, excludedIds = [], completedIds = [], selectedDay = 0, canRefresh = true) => {
     if (!plan) return { status: "missing" };
-    const latestQueues = await refreshQueues();
-    const effectiveQueues = latestQueues || queues;
-    if (plan !== currentPlanRef.current || keepStartedPlan(completedIds) || keepStartedPlan(readStored(completedNamespaceFor(plan), []))) return {
-      status: latestQueues ? "updated" : "retained",
-      freshness: latestQueues?.freshness || "unknown",
-      preserved: true,
+    const shouldFetch = needsQueues && canRefresh;
+    const previousAt = latestQueueObservation(queuesRef.current);
+    const latestQueues = shouldFetch ? await refreshQueues() : null;
+    const effectiveQueues = shouldFetch ? latestQueues || queues : null;
+    const result = {
+      status: !shouldFetch ? "unavailable" : latestQueues ? "updated" : "retained",
+      observationAt: latestQueueObservation(latestQueues),
+      previousAt,
     };
-    const nextPlan = buildPlanForProfile(plan.profile, effectiveQueues, showScheduleRef.current, {
+    if (plan !== currentPlanRef.current || keepStartedPlan(completedIds)
+      || keepStartedPlan(readStored(completedNamespaceFor(plan), []))
+      || plan.profile?.visitStartDate < today) return { ...result, preserved: true };
+    const nextPlan = buildPlanForProfile(plan.profile, selectedDay === 0 ? effectiveQueues : null, showScheduleRef.current, {
       currentPosition,
       excludedIds,
     });
@@ -2152,10 +2153,7 @@ export function App() {
     writeStored(PLAN_KEY, nextPlan);
     window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
     window.scrollTo({ top: 0, behavior: "auto" });
-    return {
-      status: latestQueues ? "updated" : effectiveQueues ? "retained" : "missing",
-      freshness: latestQueues?.freshness || queueFreshness(effectiveQueues?.updatedAt ?? null).state,
-    };
+    return result;
   };
 
   const applyShowLayer = useCallback((data, includeShows) => {
@@ -2215,7 +2213,7 @@ export function App() {
 
   if (screen === "welcome") return <Welcome onStart={beginOnboarding} onBack={() => setScreen(welcomeBackScreen)} backLabel={welcomeBackScreen === "weather" ? "Wróć do pogody" : "Wróć do początku"} onResume={storedPlan ? () => { setPlan(storedPlan); setScreen("plan"); } : null} />;
 
-  if (screen === "onboarding") return <Onboarding profile={profile} setProfile={setProfile} step={step} setStep={setStep} onGenerate={generate} queueStatus={queueStatus} queueUpdatedAt={queues?.updatedAt ?? null} queueFreshnessState={queues?.freshness ?? "unknown"} onRefreshQueues={() => refreshQueues()} generationError={generationError} weatherAssessment={weatherStatus === "ready" ? weatherAssessment : null} parkCalendar={parkCalendar} parkCalendarStatus={parkCalendarStatus} />;
+  if (screen === "onboarding") return <Onboarding profile={profile} setProfile={setProfile} step={step} setStep={setStep} onGenerate={generate} queueStatus={queueStatus} queueObservationAt={latestQueueObservation(queues)} onRefreshQueues={() => refreshQueues()} generationError={generationError} weatherAssessment={weatherStatus === "ready" ? weatherAssessment : null} parkCalendar={parkCalendar} parkCalendarStatus={parkCalendarStatus} />;
   if (!plan) return null;
   return <PlanView plan={plan} initialShortPlanUrl={shortHashPresent && !shortLinkDismissed ? createShortPlanUrl(shortPlanToken) : ""} onReanalyze={reanalyze} onReplaceAttraction={replaceAttraction} weatherAssessment={weatherAssessment} weatherStatus={weatherStatus} onRefreshWeather={refreshWeather} parkCalendar={parkCalendar} parkCalendarStatus={parkCalendarStatus} queues={queues} queueStatus={queueStatus} showSchedule={effectiveShowSchedule} showStatus={showStatus} onRefreshShows={refreshShowsAndReanalyze} onToggleShows={toggleShowsInPlan} onEdit={() => { setGenerationError(""); setProfile(normalizeDraftProfile(plan.profile, DEFAULT_PROFILE)); setStep(0); setScreen("onboarding"); }} />;
 }

@@ -137,6 +137,22 @@ test("dzień zamknięty albo slot po oficjalnej godzinie zamknięcia nie dostaje
   assert.ok(replacementOptionsForPlan(plan, request, { now, parkCalendar: staleCalendar }).length > 0);
 });
 
+test("kolejki przy wymianie: stary pomiar odpada, a świeży działa także w drugim dniu pobytu", () => {
+  const plan = buildUniversalPlan(profile({ dayCount: 2, visitStartDate: "2026-08-22" }), { now });
+  const request = plan.days[1].steps
+    .filter(step => step.kind === "ride")
+    .map(step => ({ dayIndex: 1, stepId: step.id }))
+    .find(req => replacementOptionsForPlan(plan, req, { now }).length);
+  assert.ok(request);
+  const id = replacementOptionsForPlan(plan, request, { now })[0].attraction.id;
+  const offered = (updatedAt, queueSnapshotAt = now) => replacementOptionsForPlan(plan, request, {
+    now, queueSnapshotAt, queueById: { [id]: confirmedQueue({ isOpen: false, updatedAt }) },
+  }).some(item => item.attraction.id === id);
+  assert.equal(offered(now - 30 * 60_000), false);
+  assert.equal(offered(now - 30 * 60_000 - 1), true);
+  assert.equal(offered(now, now - 30 * 60_000 - 1), true);
+});
+
 test("alternatywa musi zmieścić się w slocie i zachować limity całej grupy", () => {
   const plan = buildUniversalPlan(profile({
     preferences: { intensity: "mixed", interests: ["coasters", "family"], wet: "ok", maxQueue: 90 },

@@ -1,7 +1,7 @@
 import { loadLiveSnapshot } from "./native.js";
+import { queueFreshness, QUEUE_STALE_AFTER_MINUTES } from "./appUtils.js";
 
 const QUEUE_SOURCE_URL = "https://queue-times.com/en-US/parks/317/queue_times";
-const QUEUE_STALE_AFTER_MINUTES = 90;
 
 function normalizeName(value = "") {
   return String(value ?? "")
@@ -84,10 +84,12 @@ export function normalizeQueueSnapshot(payload, {
   const safeStaleMinutes = Number.isFinite(Number(staleAfterMinutes)) && Number(staleAfterMinutes) > 0
     ? Number(staleAfterMinutes)
     : QUEUE_STALE_AFTER_MINUTES;
+  const freshnessOf = (time) => {
+    const { state } = queueFreshness(time, safeNow, safeStaleMinutes);
+    return state === "aging" ? "stale" : state;
+  };
   const ageMinutes = updatedAt === null ? null : Math.round((safeNow - updatedAt) / 60_000);
-  const freshness = updatedAt === null || ageMinutes < -5
-    ? "unknown"
-    : ageMinutes <= safeStaleMinutes ? "fresh" : "stale";
+  const freshness = freshnessOf(updatedAt);
   const trusted = freshness === "fresh";
 
   const byName = new Map();
@@ -99,11 +101,7 @@ export function normalizeQueueSnapshot(payload, {
     const reportedWaitTime = validWaitTime(ride.wait_time ?? ride.waitTime);
     const rideUpdatedAt = validTimestamp(ride.last_updated ?? ride.lastUpdated);
     const rideAgeMinutes = rideUpdatedAt === null ? null : Math.round((safeNow - rideUpdatedAt) / 60_000);
-    const rideFreshness = !trusted
-      ? freshness
-      : rideAgeMinutes === null || rideAgeMinutes < -5
-        ? "unknown"
-        : rideAgeMinutes <= safeStaleMinutes ? "fresh" : "stale";
+    const rideFreshness = trusted ? freshnessOf(rideUpdatedAt) : freshness;
     const trustedRide = rideFreshness === "fresh";
     const quality = rideQuality(ride);
     const previous = byName.get(name);
@@ -148,6 +146,32 @@ export async function loadQueueTimes(signal) {
     return normalizeQueueSnapshot(await response.json());
   }
   return normalizeQueueSnapshot(await loadLiveSnapshot("live-queues.json", { signal }));
+}
+
+// Fetching the same file again is not an update. Use the source timestamps,
+// never the time at which Pages rebuilt the site or the phone made a request.
+export function latestQueueObservation(snapshot, now = Date.now()) {
+  if (snapshot?.freshness !== "fresh" || !snapshot.byName || queueFreshness(snapshot.updatedAt, now).state !== "fresh") return null;
+  let latest = null;
+  for (const ride of snapshot.byName.values()) {
+    if (ride.freshness !== "fresh" || ride.stale || queueFreshness(ride.updatedAt, now).state !== "fresh") continue;
+    if (ride.isOpen !== false && !(ride.isOpen === true && Number.isFinite(ride.waitTime))) continue;
+    const observed = validTimestamp(ride.updatedAt);
+    if (latest === null || observed > latest) latest = observed;
+  }
+  return latest;
+}
+
+export function queueRefreshNotice({ preserved = false, status, observationAt, previousAt } = {}) {
+  if (status === "missing") return "Nie udało się przeliczyć trasy. Poprzedni plan jest zachowany.";
+  if (status === "unavailable") return preserved
+    ? "Kolejki tylko w godzinach wizyty. Trasa bez zmian."
+    : "Plan przeliczony bez bieżących kolejek.";
+  const action = preserved ? "Trasa bez zmian." : "Plan przeliczony.";
+  if (status !== "updated") return `${action} Nie udało się pobrać kolejek.`;
+  if (!Number.isFinite(observationAt)) return `${action} Brak świeżych kolejek.`;
+  if (Number.isFinite(previousAt) && observationAt <= previousAt) return `${action} Brak nowszych odczytów.`;
+  return `${action} Są nowe odczyty kolejek.`;
 }
 
 export function queueForAttraction(attraction, queues) {

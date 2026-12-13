@@ -200,15 +200,21 @@ export function countPlanAttractions(plan) {
     : 0), 0) : 0;
 }
 
-export function queueFreshness(timestamp, now = Date.now()) {
+// One cutoff for the itinerary, live labels and replacement suggestions.
+// Round for display only; 30 min + 1 second is no longer live.
+export const QUEUE_STALE_AFTER_MINUTES = 30;
+
+export function queueFreshness(timestamp, now = Date.now(), limit = QUEUE_STALE_AFTER_MINUTES) {
   if (timestamp === null || timestamp === undefined || timestamp === "") {
     return { state: "unknown", label: "bez czasu aktualizacji" };
   }
   const parsed = typeof timestamp === "number" ? timestamp : Date.parse(timestamp);
-  if (!Number.isFinite(parsed) || parsed > now + 300_000) return { state: "unknown", label: "bez czasu aktualizacji" };
-  const minutes = Math.max(0, Math.round((now - parsed) / 60000));
+  const age = (Number(now) - parsed) / 60_000;
+  if (!Number.isFinite(age) || age < -5) return { state: "unknown", label: "bez czasu aktualizacji" };
+  const minutes = Math.max(0, Math.round(age));
+  if (age > limit) return minutes <= 120
+    ? { state: "aging", label: `${minutes} min temu` }
+    : { state: "stale", label: `${Math.max(2, Math.round(minutes / 60))} godz. temu` };
   if (minutes < 2) return { state: "fresh", label: "sprzed chwili" };
-  if (minutes <= 30) return { state: "fresh", label: `${minutes} min temu` };
-  if (minutes <= 120) return { state: "aging", label: `${minutes} min temu` };
-  return { state: "stale", label: `${Math.max(2, Math.round(minutes / 60))} godz. temu` };
+  return { state: "fresh", label: `${minutes} min temu` };
 }

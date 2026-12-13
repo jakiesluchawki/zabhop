@@ -2,7 +2,13 @@
 
 Prepared 2026-09-04 and updated 2026-09-06 for the iOS app in `apps/planer-energylandia`. This is a source audit and submission checklist, not evidence of App Review approval.
 
-## Update candidate — 2026-12-13
+## Submitted update — 2026-12-13, 11:16 UTC
+
+- Apple received version **1.1**, build **20261213101530**, from `1fd82fff37c5`; the build processed as VALID / APP_STORE_ELIGIBLE. Submission **671ea2b3-9d53-44a1-9f3f-6e7c68a4b71f** entered WAITING_FOR_REVIEW with automatic release after approval. This records the state at submission, not the current review or storefront state.
+- The signed IPA passed Apple validation. Both sets of six new Polish screenshots finished processing. The two Release simulator suites passed (6/6 iPhone, 6/6 iPad); startup recovery was additionally tested in Debug. The plan migration exercise used 1.0 web assets in a simulator, not an update installed from the store.
+- The web-only follow-up on queue age, refresh messaging and future visits is newer than that IPA. It needs a later signed build to reach installed iOS clients.
+
+### Preparation
 
 - Version **1.1**, app **6808553115**. The Polish listing, release notes, review instructions and no-IDFA declaration were read back from the new App Store Connect draft. Automatic release after review follows the previous version. This is not an approval or a release receipt.
 - The app still bundles its planner, map assets and local snapshots. A second on-device store keeps the current visit checkpoint across termination; no account, analytics, new remote profile or extra permission is required. Native HTTP and cookie interception stay disabled. Anonymous short-link storage is unchanged.

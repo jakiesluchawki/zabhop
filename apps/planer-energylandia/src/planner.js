@@ -1,7 +1,6 @@
 import { distanceMeters, walkingMinutes } from "./parkLogic.js";
 import { parkDayForDate } from "./parkCalendar.js";
-import { QUEUE_STALE_AFTER_MINUTES } from "./queues.js";
-import { CHILD_AGE_RANGE_OPTIONS, HEIGHT_RANGE_OPTIONS, rangeUpperBound } from "./appUtils.js";
+import { CHILD_AGE_RANGE_OPTIONS, HEIGHT_RANGE_OPTIONS, queueFreshness, rangeUpperBound } from "./appUtils.js";
 import {
   ALL_ATTRACTIONS,
   ALL_ATTRACTIONS_BY_ID,
@@ -344,12 +343,14 @@ function currentQueueSnapshot(profile, queueById, now) {
   const currentTime = now instanceof Date ? now.getTime() : Number(now);
   if (!Number.isFinite(timestamp) || !Number.isFinite(currentTime)) return {};
 
-  const ageMinutes = (currentTime - timestamp) / 60_000;
-  if (ageMinutes < -5 || ageMinutes > QUEUE_STALE_AFTER_MINUTES) return {};
+  if (queueFreshness(timestamp, currentTime).state !== "fresh") return {};
 
   const visitDate = normalizeDateKey(profile.visitStartDate);
-  if (visitDate && visitDate !== warsawDateFor(timestamp)) return {};
-  return queueById;
+  if (visitDate && (visitDate !== warsawDateFor(timestamp) || visitDate !== warsawDateFor(currentTime))) return {};
+  // A ride can age out after the file was read while the user is in the wizard.
+  return Object.fromEntries(Object.entries(queueById ?? {}).filter(([, ride]) =>
+    ride && (!Object.hasOwn(ride, "updatedAt") || queueFreshness(ride.updatedAt, currentTime).state === "fresh"),
+  ));
 }
 
 function reliableParkPosition(position, profile, attractions, now) {

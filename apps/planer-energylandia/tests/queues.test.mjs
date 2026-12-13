@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { ALL_ATTRACTIONS_BY_ID } from "../src/extendedData.js";
 import {
+  latestQueueObservation,
   normalizeQueueSnapshot,
+  queueRefreshNotice,
   queueForAttraction,
   queueLabel,
   queueRidesFromPayload,
@@ -136,4 +138,36 @@ test("stary albo brakujący last_updated nie staje się świeży przez nowe pobr
 test("walidacja odrzuca pustą migawkę zamiast zastępować nią dobry snapshot", () => {
   assert.equal(queueRidesFromPayload({ rides: [], lands: [{ rides: [] }] }).length, 0);
   assert.throws(() => normalizeQueueSnapshot({ rides: [], lands: [] }, { now }), /żadnej rozpoznawalnej atrakcji/);
+});
+
+test("kolejki: po 30 minutach stary odczyt wygasa mimo ponownej publikacji i innego świeżego pomiaru", () => {
+  const updated = now - 30 * 60_000;
+  const payload = {
+    snapshot_generated_at: new Date(now).toISOString(),
+    rides: [
+      { name: "Zadra", is_open: true, wait_time: 0, last_updated: updated },
+      { name: "Formula", is_open: false, last_updated: updated + 1 },
+      { name: "Bez danych", is_open: true, wait_time: null, last_updated: now },
+    ],
+  };
+  const initial = normalizeQueueSnapshot(payload, { now });
+  assert.equal(initial.byName.get("zadra").waitTime, 0);
+  assert.equal(latestQueueObservation(initial, now), updated + 1);
+  const mixed = normalizeQueueSnapshot(payload, { now: now + 1 });
+  assert.equal(mixed.byName.get("zadra").waitTime, null);
+  assert.equal(mixed.byName.get("formula").isOpen, false);
+  assert.equal(latestQueueObservation(mixed, now + 1), updated + 1);
+  assert.equal(latestQueueObservation(initial, now + 2), null);
+  assert.equal(latestQueueObservation(null, now), null);
+});
+
+test("komunikat odróżnia nowszy odczyt od tej samej kopii, braku sieci i planowania na później", () => {
+  const held = { status: "updated", preserved: true, observationAt: now, previousAt: now };
+  assert.match(queueRefreshNotice(held), /Trasa bez zmian.*Brak nowszych/);
+  assert.match(queueRefreshNotice({ ...held, previousAt: now + 500 }), /Brak nowszych/);
+  assert.match(queueRefreshNotice({ ...held, previousAt: now - 500 }), /nowe odczyty/);
+  assert.match(queueRefreshNotice({ ...held, observationAt: null }), /Brak świeżych/);
+  assert.match(queueRefreshNotice({ ...held, status: "retained" }), /Nie udało się/);
+  assert.match(queueRefreshNotice({ status: "unavailable" }), /bez bieżących/);
+  assert.match(queueRefreshNotice({ status: "missing" }), /Poprzedni plan/);
 });

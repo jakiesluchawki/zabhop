@@ -50,7 +50,7 @@ export function temperatureRange(min, max) {
   return Math.round(min) === Math.round(max) ? `${format(min)}°C` : `${format(min)} do ${format(max)}°C`;
 }
 
-export function queueContext(queue, { isToday = false, plannedMinutes = null, parkDay = null, nowMinutes = null, now = Date.now() } = {}) {
+export function queueWindow({ isToday = false, parkDay = null, nowMinutes = null } = {}) {
   if (!isToday) return { state: "estimate", label: "Kolejka: dopiero w dniu wizyty" };
   if (parkDay?.confirmed && parkDay.state === "closed") return { state: "outside-hours", label: "Park zamknięty · kolejki nie opisują wizyty" };
   if (parkDay?.confirmed && parkDay.state === "open" && Number.isFinite(nowMinutes)) {
@@ -59,6 +59,12 @@ export function queueContext(queue, { isToday = false, plannedMinutes = null, pa
       state: "outside-hours", label: `Kolejki sprawdzimy w godzinach ${parkDay.opensAt}–${parkDay.closesAt}`,
     };
   }
+  return null;
+}
+
+export function queueContext(queue, { plannedMinutes = null, now = Date.now(), ...options } = {}) {
+  const unavailable = queueWindow(options);
+  if (unavailable) return unavailable;
   const age = queueFreshness(queue?.updatedAt, now);
   if (queue?.freshness === "fresh" && queue.stale !== true && age.state === "fresh") {
     if (queue.isOpen === false) return { state: "closed", label: `Może być chwilowo niedostępna · ${age.label}` };

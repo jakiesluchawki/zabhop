@@ -2,7 +2,7 @@ import { ALL_ATTRACTIONS, ALL_ATTRACTIONS_BY_ID, RESTAURANTS } from "./extendedD
 import { parkDayForDate } from "./parkCalendar.js";
 import { distanceMeters, walkingMinutes } from "./parkLogic.js";
 import { evaluatePartyEligibility, timeToMinutes, validatePlanSafety, zoneLabel } from "./planner.js";
-import { QUEUE_STALE_AFTER_MINUTES } from "./queues.js";
+import { queueFreshness } from "./appUtils.js";
 
 const RESTAURANTS_BY_ID = Object.freeze(Object.fromEntries(
   RESTAURANTS.map((restaurant) => [restaurant.id, restaurant]),
@@ -86,14 +86,13 @@ function reservedAttractionIds(plan) {
 }
 
 function snapshotIsTrustworthy(plan, target, now, snapshotAt = plan?.queueSnapshotAt) {
-  if (target.dayIndex !== 0 || !Number.isFinite(now)) return false;
+  if (!Number.isFinite(now)) return false;
   const visitDate = visitDateForDay(plan, target.dayIndex);
   const timestamp = finiteTimestamp(snapshotAt);
   if (!visitDate || timestamp === null || warsawDateKey(now) !== visitDate) return false;
   if (warsawDateKey(timestamp) !== visitDate) return false;
 
-  const ageMinutes = (now - timestamp) / 60_000;
-  return ageMinutes >= -5 && ageMinutes <= QUEUE_STALE_AFTER_MINUTES;
+  return queueFreshness(timestamp, now).state === "fresh";
 }
 
 function trustedQueueFor(attractionId, queueById, trustedSnapshot, now) {
@@ -105,8 +104,7 @@ function trustedQueueFor(attractionId, queueById, trustedSnapshot, now) {
 
   const rideTimestamp = finiteTimestamp(queue.updatedAt ?? queue.lastUpdated ?? queue.last_updated);
   if (rideTimestamp === null) return null;
-  const ageMinutes = (now - rideTimestamp) / 60_000;
-  if (ageMinutes < -5 || ageMinutes > QUEUE_STALE_AFTER_MINUTES) return null;
+  if (queueFreshness(rideTimestamp, now).state !== "fresh") return null;
 
   if (typeof queue.isOpen !== "boolean") return null;
   return {

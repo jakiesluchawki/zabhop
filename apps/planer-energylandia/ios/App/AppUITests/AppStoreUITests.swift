@@ -214,8 +214,12 @@ final class AppStoreUITests: XCTestCase {
         XCTAssertFalse(rideLabels.isEmpty)
         tap(app.buttons["Zaliczone — dalej"])
         XCTAssertTrue(button(containing: "Cofnij zaliczenie:").exists)
-        tap(app.buttons["Odśwież kolejki"])
-        XCTAssertTrue(app.buttons["Odśwież kolejki"].waitForExistence(timeout: 30))
+        if app.staticTexts["Kolejka: dopiero w dniu wizyty"].firstMatch.exists {
+            XCTAssertFalse(app.buttons["Odśwież kolejki"].exists, "Future dates must not request today's queues")
+        } else if app.buttons["Odśwież kolejki"].exists {
+            tap(app.buttons["Odśwież kolejki"])
+            XCTAssertTrue(app.buttons["Odśwież kolejki"].waitForExistence(timeout: 30))
+        }
         tap(control("Dodaj"))
         tap(control("Odśwież terminarz"))
         XCTAssertTrue(control("Odśwież terminarz").waitForExistence(timeout: 30))

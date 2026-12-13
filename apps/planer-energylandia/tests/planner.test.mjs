@@ -303,7 +303,7 @@ test("nieaktualna lub nieudatowana migawka nie wyklucza atrakcji ani nie pokazuj
     preferences: { intensity: "thrill", interests: ["coasters"], wet: "ok", maxQueue: 15 },
   });
 
-  for (const queueSnapshotAt of ["2026-07-14T10:00:00.000Z", null, "nieprawidłowa data"]) {
+  for (const queueSnapshotAt of [now - 30 * 60_000 - 1, "2026-07-14T10:00:00.000Z", null, "nieprawidłowa data"]) {
     const plan = buildUniversalPlan({ ...adultProfile, queueSnapshotAt }, { queueById, now });
     const rides = plan.days[0].steps.filter((step) => step.kind === "ride");
     assert.equal(rides.some((step) => step.attractionId === "hyperion"), true);
@@ -311,6 +311,23 @@ test("nieaktualna lub nieudatowana migawka nie wyklucza atrakcji ani nie pokazuj
     assert.ok(rides.every((step) => step.queueMinutes === null));
     assert.equal(plan.safety.valid, true);
   }
+});
+
+test("długi formularz: przestarzałe zamknięcie nie wyklucza atrakcji przy świeżym pliku", () => {
+  const now = Date.parse("2026-07-14T10:30:00Z");
+  const adultProfile = profile({
+    members: [adult("a1"), adult("a2")],
+    preferences: { intensity: "thrill", interests: ["coasters"], wet: "ok", maxQueue: 90 },
+    queueSnapshotAt: now - 5 * 60_000,
+  });
+  const rides = (updatedAt) => buildUniversalPlan(adultProfile, { now, queueById: {
+    hyperion: { isOpen: false, freshness: "fresh", updatedAt },
+    formula: { isOpen: true, waitTime: 9, updatedAt: now },
+  } }).days[0].steps.filter(step => step.kind === "ride");
+  assert.equal(rides(now).some(ride => ride.attractionId === "hyperion"), false);
+  const expired = rides(now - 30 * 60_000 - 1);
+  assert.equal(expired.some(ride => ride.attractionId === "hyperion"), true);
+  assert.equal(expired.find(ride => ride.attractionId === "formula").queueMinutes, 9);
 });
 
 test("nieznany status i pojedyncze stare wpisy nie udają pewnego zamknięcia ani kolejki", () => {
