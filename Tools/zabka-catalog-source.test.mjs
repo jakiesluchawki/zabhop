@@ -238,7 +238,11 @@ test("rejected import leaves existing web, native and manifest files untouched",
       "--", "--report-source-issue", ...args], {
       cwd: temp, env: { ...process.env, GITHUB_OUTPUT: output, ZABHOP_OFFICIAL_INPUT: "" }, encoding: "utf8", timeout: 5000
     });
-    const schema = ci("return Response.json([{ changedSchema: true }])");
+    // A real manifest carries the source watermark after the first refresh.
+    // Match it here so these cases exercise schema rejection, not a stale feed.
+    const manifest = JSON.parse(before[1]);
+    const headers = JSON.stringify({ "Last-Modified": manifest.sourceModifiedAt || manifest.generatedAt });
+    const schema = ci("return Response.json([{ changedSchema: true }], { headers: " + headers + " })");
     assert.equal(schema.status, 0, schema.stderr);
     assert.match(schema.stderr, /Unrecognized/);
     assert.equal(fs.readFileSync(output, "utf8"), "issue=schema\n");
@@ -246,7 +250,7 @@ test("rejected import leaves existing web, native and manifest files untouched",
     assert.equal(limited.status, 0, limited.stderr);
     assert.equal(fs.readFileSync(output, "utf8"), "issue=schema\nissue=network\n");
     assert.equal(ci("throw new Error('broken import')").status, 1);
-    assert.equal(ci("return Response.json({})", ["--dry-run"]).status, 1);
+    assert.equal(ci("return Response.json({}, { headers: " + headers + " })", ["--dry-run"]).status, 1);
     assert.equal(fs.readFileSync(output, "utf8"), "issue=schema\nissue=network\n");
     protectedFiles.forEach((file, i) => assert.deepEqual(fs.readFileSync(path.join(temp, file)), before[i]));
   } finally {

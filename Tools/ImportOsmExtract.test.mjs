@@ -51,6 +51,46 @@ test("the extract script resumes a dropped transfer, classifies outages and refu
   assert.deepEqual(fs.readdirSync(directory), []);
 });
 
+test("a complete source wins; partial data, network loss and local defects stay distinct", t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "zabhop-sources-"));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const script = fileURLToPath(new URL("./RefreshOtherStoresCI.sh", import.meta.url));
+  const run = (first, second, last, force = false) => {
+    const output = path.join(directory, "outputs");
+    fs.writeFileSync(output, "");
+    const result = spawnSync("bash", ["-c", `
+      bash() {
+        [[ "$1" == */RefreshOtherStoresFromExtract.sh ]] || return 88
+        echo "stub: $ZABHOP_EXTRACT_SOURCE"
+        case "$ZABHOP_EXTRACT_SOURCE" in
+          osm-france) return "$FIRST" ;;
+          geofabrik) return "$SECOND" ;;
+          *) return 88 ;;
+        esac
+      }
+      node() {
+        [[ "$1" == */RefreshOtherStores.mjs && "$2" == --source-exit-code ]] || return 88
+        echo "stub: overpass"
+        return "$LAST"
+      }
+      source "$0"
+    `, script], { env: { ...process.env, GITHUB_OUTPUT: output, FIRST: first, SECOND: second,
+      LAST: last, FORCE_EXTRACT: String(force) }, encoding: "utf8", timeout: 5000 });
+    const sources = [...result.stdout.matchAll(/^stub: (.+)$/gm)].map(m => m[1]);
+    return [result.status, sources.join(","), fs.readFileSync(output, "utf8").trim()];
+  };
+  const both = "osm-france,geofabrik", all = both + ",overpass";
+  assert.deepEqual(run(0, 1, 1), [0, "osm-france", ""]);
+  assert.deepEqual(run(75, 0, 1), [0, both, ""]);
+  assert.deepEqual(run(65, 75, 0), [0, all, ""]);
+  assert.deepEqual(run(75, 75, 75), [0, all, "issue=network"]);
+  assert.deepEqual(run(65, 75, 75), [0, all, "issue=quality"]);
+  assert.deepEqual(run(75, 65, 0, true), [0, both, "issue=quality"]);
+  assert.deepEqual(run(1, 0, 0), [1, "osm-france", ""]);
+  assert.deepEqual(run(75, 1, 0), [1, both, ""]);
+  assert.deepEqual(run(75, 75, 1), [1, all, ""]);
+});
+
 test("retries a transient HEAD failure, never an unsafe redirect", async () => {
   const waits = [];
   let requests = 0;
@@ -162,4 +202,23 @@ test("reads Osmium RFC8142 record separators and fails on truncated JSON", async
   assert.equal((await snapshotFromFeatures(readFeatures(input), timestamp, now)).elements.length, 1);
   fs.appendFileSync(input, '\x1e{"type":');
   await assert.rejects(snapshotFromFeatures(readFeatures(input), timestamp, now), SyntaxError);
+});
+
+test("Unicode line and paragraph separators inside tags are not feature boundaries", async t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "zabhop-framing-"));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const input = path.join(directory, "shops.geojsonseq");
+  const unrelated = shop(2);
+  unrelated.properties = { shop: "bakery", operator: "Piekarnia\u2028Dobra\u2029Bułka" };
+  const grocery = shop(3);
+  grocery.properties.note = "Ł".repeat(90_000) + "\u2028test";
+  const features = [boundary, unrelated, grocery];
+  for (const prefix of ["\x1e", ""]) {
+    fs.writeFileSync(input, features.map(f => prefix + JSON.stringify(f) + "\n").join(""));
+    const snapshot = await snapshotFromFeatures(readFeatures(input), timestamp, now);
+    assert.equal(snapshot.elements.length, 1);
+    assert.equal(snapshot.elements[0].tags.note, grocery.properties.note);
+  }
+  fs.writeFileSync(input, "\x1e" + JSON.stringify(boundary) + "\n\x1e");
+  await assert.rejects(snapshotFromFeatures(readFeatures(input), timestamp, now), /Invalid GeoJSON at extract record 2/);
 });

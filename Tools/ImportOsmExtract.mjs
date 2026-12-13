@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import fs from "node:fs";
 import path from "node:path";
-import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { groceryChain } from "./RefreshOtherStores.mjs";
 import { CatalogSourceError, osmTimestamp, readSource } from "./catalog-quality.mjs";
@@ -146,13 +145,30 @@ export async function snapshotFromFeatures(features, timestamp, now = Date.now()
 
 export async function* readFeatures(filename) {
   const input = fs.createReadStream(filename, { encoding: "utf8" });
-  const lines = createInterface({ input, crlfDelay: Infinity });
-  try {
-    for await (const line of lines) {
-      const text = line.replace(/^\x1e/, "").trim();
-      if (text) yield JSON.parse(text);
+  // RFC 8142 frames features with ASCII RS. readline also splits on U+2028
+  // and U+2029, both legal inside a JSON string (even in an unrelated shop).
+  let pending = "", separator;
+  let record = 0;
+  function parse(text) {
+    record++;
+    try { return JSON.parse(text); }
+    catch { throw new SyntaxError("Invalid GeoJSON at extract record " + record); }
+  }
+  for await (const chunk of input) {
+    pending += chunk;
+    if (!separator) {
+      pending = pending.trimStart();
+      if (!pending) continue;
+      separator = pending.startsWith("\x1e") ? "\x1e" : "\n";
+      if (separator === "\x1e") pending = pending.slice(1);
     }
-  } finally { lines.close(); input.destroy(); }
+    const records = pending.split(separator);
+    pending = records.pop();
+    for (const text of records) {
+      if (text.trim() || separator === "\x1e") yield parse(text);
+    }
+  }
+  if (pending.trim() || separator === "\x1e") yield parse(pending);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -164,7 +180,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       if (!input || !timestamp || !output) throw new Error("Usage: ImportOsmExtract.mjs input.geojsonseq timestamp output.json");
       const snapshot = await snapshotFromFeatures(readFeatures(input), timestamp);
       fs.writeFileSync(output, JSON.stringify(snapshot));
-      console.log(JSON.stringify({ source: "Geofabrik Poland daily extract", snapshotAt: timestamp, elements: snapshot.elements.length }));
+      console.log(JSON.stringify({ source: "Poland daily OSM extract", snapshotAt: timestamp, elements: snapshot.elements.length }));
     }
   } catch (error) {
     if (!(error instanceof CatalogSourceError)) throw error;

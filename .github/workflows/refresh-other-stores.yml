@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - "Tools/RefreshOtherStores.mjs"
+      - "Tools/RefreshOtherStoresCI.sh"
       - "Tools/RefreshOtherStoresFromExtract.sh"
       - "Tools/ImportOsmExtract.mjs"
       - "Tools/catalog-quality.mjs"
@@ -18,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       force_extract:
-        description: "Use the Geofabrik recovery source directly"
+        description: "Use only full Poland extracts (no Overpass fallback)"
         type: boolean
         default: false
 
@@ -33,11 +34,14 @@ concurrency:
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    # 18 min Overpass + 35 min resumable extract + installation, checks and Osmium.
-    timeout-minutes: 75
+    # Two bounded downloads (25 minutes each), processing, and up to 18 min Overpass.
+    timeout-minutes: 105
     steps:
       - name: Check out the canonical ŻabHop repository
         uses: actions/checkout@v4
+        with:
+          # A queued refresh may start after the other catalog updated main.
+          ref: ${{ github.ref }}
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -55,34 +59,15 @@ jobs:
       - name: Reuse verified weekly catalog
         if: steps.window.outputs.reuse == 'true'
         run: echo "Previous import verified. Skipping the backup download."
-      - name: Fetch and validate current OpenStreetMap stores
-        id: overpass
-        if: steps.window.outputs.reuse != 'true' && !inputs.force_extract
-        run: |
-          status=0
-          node Tools/RefreshOtherStores.mjs --source-exit-code || status=$?
-          case "$status" in
-            0) ;;
-            65) echo "issue=quality" >> "$GITHUB_OUTPUT" ;;
-            75) echo "issue=network" >> "$GITHUB_OUTPUT" ;;
-            *) exit "$status" ;;
-          esac
-      - name: Recover from a daily Poland extract if Overpass is unavailable
+      - name: Import a complete Poland extract or recover via Overpass
         id: extract
-        if: inputs.force_extract || steps.overpass.outputs.issue != ''
+        if: steps.window.outputs.reuse != 'true'
         env:
-          PRIMARY: ${{ steps.overpass.outputs.issue }}
+          FORCE_EXTRACT: ${{ inputs.force_extract }}
         run: |
           sudo apt-get -o Acquire::Retries=3 update -qq
           sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends osmium-tool
-          status=0
-          bash Tools/RefreshOtherStoresFromExtract.sh || status=$?
-          case "$status" in
-            0) ;;
-            65) echo "issue=quality" >> "$GITHUB_OUTPUT" ;;
-            75) echo "issue=${PRIMARY:-network}" >> "$GITHUB_OUTPUT" ;;
-            *) exit "$status" ;;
-          esac
+          bash Tools/RefreshOtherStoresCI.sh
       - name: Confirm no partial update
         if: steps.extract.outputs.issue != ''
         run: git diff --exit-code --quiet HEAD -- other-stores.json other-stores-manifest.json ZabHop/Resources/other-stores.json
