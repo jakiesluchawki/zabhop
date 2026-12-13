@@ -1,6 +1,6 @@
 # PogodaPark release tools
 
-Run from `apps/planer-energylandia`. Existing credentials stay in the repository's ignored `.local/pogodapark/app-store-connect.json`. Both tools default to read-only API checks; only `--apply` permits upload or submission. They are pinned to PogodaPark app `6808553115`, bundle `pl.mieszkomahboob.pogodapark`, iOS version `1.0` (`2488c837-248f-4e10-93c7-ac250b04c5a7`). They do not change ŻabHop.
+Run from `apps/planer-energylandia`. Existing credentials stay in the repository's ignored `.local/pogodapark/app-store-connect.json`. Both tools default to read-only API checks; only `--apply` permits upload or submission. They are pinned to PogodaPark app `6808553115`, bundle `pl.mieszkomahboob.pogodapark`, iOS version `1.1` (`f95d6b82-5903-4d08-accb-f09bcb792f29`). They do not change ŻabHop. `prepare-listing.mjs` is for the original 1.0 setup only. Do not use it to update 1.1. Screenshot and submission receipts are version-specific.
 
 ## Signing and upload
 
@@ -19,8 +19,8 @@ Create a JSON manifest next to the reviewed screenshots. Paths are resolved rela
   "schemaVersion": 1,
   "appId": "6808553115",
   "bundleId": "pl.mieszkomahboob.pogodapark",
-  "appStoreVersionId": "2488c837-248f-4e10-93c7-ac250b04c5a7",
-  "version": "1.0",
+  "appStoreVersionId": "f95d6b82-5903-4d08-accb-f09bcb792f29",
+  "version": "1.1",
   "buildNumber": "YYYYMMDDHHMMSS",
   "locale": "pl",
   "sets": [

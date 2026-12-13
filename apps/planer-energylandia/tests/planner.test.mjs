@@ -41,6 +41,35 @@ function officialCalendar(days, { checkedAt = "2026-08-31T10:00:00.000Z", status
   };
 }
 
+test("priorytet mokrych atrakcji zmienia tylko świeża, zgodna prognoza dla godzin konkretnej wizyty", () => {
+  const date = "2026-07-14";
+  const updatedAt = "2026-07-14T06:00:00Z";
+  const now = Date.parse(updatedAt);
+  const parkCalendar = officialCalendar({
+    [date]: { date, status: "open", opensAt: "10:00", closesAt: "20:00" },
+  }, { checkedAt: updatedAt });
+  const planFor = (weather, overrides = {}) => buildUniversalPlan(profile(overrides), { parkCalendar, weather, now });
+  const forecast = (temperature, precipitation) => ({ updatedAt, forecastStatus: "ready", days: {
+    [date]: Array.from({ length: 10 }, (_, i) => ({ hour: i + 10, providers: {
+      openMeteo: { temperature, precipitation }, metNorway: { temperature, precipitation },
+    } })),
+  } });
+  const cold = forecast(7, 0);
+  const adjusted = planFor(cold);
+  assert.equal(adjusted.comfort, "cold");
+  assert.equal(adjusted.safety.valid, true);
+  const wetCount = (plan) => plan.days[0].steps.filter((step) => ALL_ATTRACTIONS_BY_ID[step.attractionId]?.wet).length;
+  assert.ok(wetCount(adjusted) < wetCount(planFor(null)));
+  assert.equal(planFor(forecast(21, 1)).comfort, "rain");
+  assert.equal(planFor(forecast(21, 0)).comfort, undefined);
+  assert.equal(planFor({ ...cold, updatedAt: "2026-07-14T05:29:00Z" }).comfort, undefined);
+  assert.equal(planFor(cold, { dayCount: 2 }).comfort, undefined);
+  assert.equal(planFor(cold, { preferences: { ...profile().preferences, wet: "want" } }).comfort, undefined);
+  cold.days[date][3].providers.metNorway = null;
+  assert.equal(planFor(cold).comfort, undefined);
+  assert.deepEqual(planFor(cold).days, planFor(null).days);
+});
+
 test("progi 130, 140 i 195 cm są respektowane", () => {
   const tsunami = ALL_ATTRACTIONS_BY_ID["tsunami-drop"];
   const hyperion = ALL_ATTRACTIONS_BY_ID.hyperion;

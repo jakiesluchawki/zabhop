@@ -1,6 +1,7 @@
 import { Capacitor, CapacitorHttp, registerPlugin } from "@capacitor/core";
 
 export const PUBLIC_APP_URL = "https://jakiesluchawki.github.io/zabhop/planer-energylandia/";
+export const isLocalDemo = import.meta.env?.MODE === "home-demo";
 const PUBLIC_ORIGIN = new URL(PUBLIC_APP_URL).origin;
 const SHORTLINK_ORIGIN = "https://energylandia-shortlinks.mieszko-93c.workers.dev";
 const SNAPSHOT_FILES = new Set(["live-queues.json", "live-shows.json", "park-calendar.json"]);
@@ -25,6 +26,7 @@ export function publicShareHref(href, native = isNativeApp()) {
 export async function loadLiveSnapshot(file, {
   signal,
   native = isNativeApp(),
+  development = Boolean(import.meta.env?.DEV) || isLocalDemo,
   fetchImpl = globalThis.fetch,
   baseUrl = import.meta.env?.BASE_URL || "./",
   timeoutMs = 12_000,
@@ -36,7 +38,10 @@ export async function loadLiveSnapshot(file, {
     if (!response.ok) throw new Error(`Dane parku: HTTP ${response.status}`);
     return response.json();
   };
-  if (!native) return read(bundledUrl, signal);
+  // The local preview must not silently use months-old checked-in snapshots.
+  // Both preview and iOS read the same published data; offline fallback retains
+  // its original timestamp and therefore remains explicitly unconfirmed.
+  if (!native && !development) return read(bundledUrl, signal);
   if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
 
   const controller = new AbortController();
@@ -61,6 +66,7 @@ export async function fetchShortLink(url, init = {}, {
   fetchImpl = globalThis.fetch,
   nativeRequest = (options) => CapacitorHttp.request(options),
 } = {}) {
+  if (isLocalDemo) throw new Error("Udostępnianie jest wyłączone w podglądzie domowym.");
   if (!native) return fetchImpl(url, init);
   const endpoint = new URL(url);
   const method = String(init.method || "GET").toUpperCase();

@@ -98,8 +98,9 @@ export function evaluateWindow(hours, options = {}) {
   const maxRain = Math.max(...hours.map((hour) => hour.precipitation || 0));
   const maxThunder = Math.max(...hours.map((hour) => hour.thunderProbability || 0));
   const maxGust = Math.max(...hours.map((hour) => hour.gust || 0));
-  const minTemp = Math.min(...hours.map((hour) => hour.temperature ?? 99));
-  const maxTemp = Math.max(...hours.map((hour) => hour.temperature ?? -99));
+  const temperatures = hours.map((hour) => hour.temperature).filter(Number.isFinite);
+  const minTemp = temperatures.length ? Math.min(...temperatures) : null;
+  const maxTemp = temperatures.length ? Math.max(...temperatures) : null;
   const cloudValues = hours.map((hour) => hour.cloudCover).filter(Number.isFinite);
   const averageCloudCover = cloudValues.length
     ? cloudValues.reduce((sum, value) => sum + value, 0) / cloudValues.length
@@ -114,9 +115,13 @@ export function evaluateWindow(hours, options = {}) {
   if (hours.filter((hour) => (hour.gust || 0) >= 65).length >= 2) score = Math.min(score, 44);
   if (hours.filter((hour) => (hour.temperature ?? 20) < 4 || (hour.temperature ?? 20) > 34).length >= Math.ceil(hours.length / 2)) score = Math.min(score, 69);
 
-  let confidence = options.icmAvailable && options.numericSourceCount >= 3
+  // Count actual coverage of this window, not just successful HTTP calls.
+  const coverage = Math.min(options.numericSourceCount || 0, ...hours.map((hour) => hour.providerClasses?.length || 0));
+  const consistent = agreement >= 0.8;
+  const confidence = options.icmAvailable && coverage >= 3 && consistent
     ? "wysoka"
-    : options.icmAvailable && options.numericSourceCount >= 2 ? "średnia" : "niska";
+    : (options.icmAvailable && coverage >= 2 && agreement >= 0.6) || (coverage >= 3 && consistent)
+      ? "średnia" : "niska";
   if (confidence === "średnia") score = Math.min(score, 85);
   if (confidence === "niska") score = Math.min(score, 69);
 
@@ -160,7 +165,7 @@ export function evaluateWindow(hours, options = {}) {
   if (rainTotal >= 0.2) reasons.push(`Możliwy opad: ${rainTotal.toFixed(1).replace(".", ",")} mm`);
   if (maxGust >= 35) reasons.push(`Porywy do ${Math.round(maxGust)} km/h`);
   if (agreement < 0.6) reasons.push("Prognozy wyraźnie się różnią");
-  if (!options.icmAvailable) reasons.push("ICM chwilowo niedostępny");
+  if (!options.icmAvailable) reasons.push("ICM tylko do samodzielnego sprawdzenia");
   if (!reasons.length) reasons.push("Modele nie pokazują istotnych zagrożeń");
 
   return {
@@ -185,7 +190,7 @@ export function chooseRecommendation(hours, options = {}) {
   const available = hours.filter((hour) => hour.hour >= earliestStart && hour.hour < parkClose);
 
   if (available.length < 3) {
-    const isTooLate = earliestStart > parkOpen;
+    const isTooLate = earliestStart > parkOpen && parkClose - earliestStart < 3;
     return {
       score: null,
       label: isTooLate ? "ZA PÓŹNO" : "BRAK DANYCH",
@@ -209,13 +214,21 @@ export function chooseRecommendation(hours, options = {}) {
   }
 
   if (!candidates.length) {
-    const window = available.slice(0, Math.min(available.length, visitHours));
+    const runs = [];
+    for (const hour of available) {
+      if (runs.at(-1)?.at(-1).hour !== hour.hour - 1) runs.push([]);
+      runs.at(-1).push(hour);
+    }
+    const window = runs.sort((left, right) => right.length - left.length)[0];
+    if (window.length < 3) return chooseRecommendation([], options);
     const result = evaluateWindow(window, options);
     if (window.length < visitHours) {
       result.score = Math.min(result.score, 69);
-      result.label = labelForScore(result.score);
-      result.headline = "Jedź tylko na chwilę.";
-      result.reasons = ["Mało czasu w parku", ...result.reasons].slice(0, 3);
+      if (result.score >= 45) {
+        result.label = labelForScore(result.score);
+        result.headline = "Jedź tylko na chwilę.";
+      }
+      result.reasons = ["Krótki ciąg danych godzinowych", ...result.reasons].slice(0, 3);
     }
     return result;
   }

@@ -1,6 +1,7 @@
 import { distanceMeters, walkingMinutes } from "./parkLogic.js";
 import { parkDayForDate } from "./parkCalendar.js";
 import { QUEUE_STALE_AFTER_MINUTES } from "./queues.js";
+import { CHILD_AGE_RANGE_OPTIONS, HEIGHT_RANGE_OPTIONS, rangeUpperBound } from "./appUtils.js";
 import {
   ALL_ATTRACTIONS,
   ALL_ATTRACTIONS_BY_ID,
@@ -107,7 +108,9 @@ export function evaluateMemberEligibility(attraction, member, { hasGuardian = fa
   const guardedAge = finiteNumber(restrictions.minAgeWithGuardian);
   const guardedMaxAge = finiteNumber(restrictions.maxAgeWithGuardian);
 
-  if (maximumHeight !== null && height > maximumHeight) {
+  // Minimum restrictions use the stored lower edge; maximum restrictions need
+  // the upper edge. E.g. 130–139 cm cannot safely qualify for a 130 cm maximum.
+  if (maximumHeight !== null && rangeUpperBound(height, HEIGHT_RANGE_OPTIONS) > maximumHeight) {
     return { eligible: false, mode: "too-tall", reason: `Maksymalny wzrost to ${maximumHeight} cm.` };
   }
   if (minimumAge !== null && (age === null || age < minimumAge)) {
@@ -150,7 +153,7 @@ export function evaluateMemberEligibility(attraction, member, { hasGuardian = fa
     if (age === null || age < guardedAge) {
       return { eligible: false, mode: "too-young", reason: `Z opiekunem od ${guardedAge}. roku życia.` };
     }
-    if (guardedMaxAge !== null && age > guardedMaxAge && member.role !== "adult") {
+    if (guardedMaxAge !== null && rangeUpperBound(age, CHILD_AGE_RANGE_OPTIONS) > guardedMaxAge && member.role !== "adult") {
       return { eligible: false, mode: "age-limit", reason: `Z opiekunem do ${guardedMaxAge}. roku życia.` };
     }
     if (!hasGuardian && member.role !== "adult") {
@@ -830,9 +833,36 @@ function scheduleDay(day, profile, queueById, backupAttractions = [], startPosit
   };
 }
 
+// A comfort preference, never an operating status. Only a single-day plan
+// has a known assignment at ranking time. Require overlapping model inputs
+// throughout the visit; one outlier or a forecast gap must not steer a group.
+function wetRideComfort(profile, weather, now) {
+  const age = Number(now) - Date.parse(weather?.updatedAt);
+  if (!Number.isFinite(age) || age < 0 || age > 30 * 60_000 || weather.forecastStatus !== "ready"
+    || profile.preferences?.wet !== "ok") return null;
+  const start = Math.floor(timeToMinutes(profile.arrivalTime) / 60);
+  const end = Math.ceil(timeToMinutes(profile.departureTime) / 60);
+  const hours = weather.days?.[profile.visitStartDate];
+  if (!Array.isArray(hours) || end - start < 3) return null;
+  let cold = 0;
+  let rainy = 0;
+  for (let hour = start; hour < end; hour += 1) {
+    const record = hours.find((item) => item.hour === hour);
+    const models = Object.values(record?.providers || {}).filter((m) =>
+      Number.isFinite(m?.temperature) && Number.isFinite(m?.precipitation));
+    if (models.length < 2) return null;
+    if (models.filter((m) => m.temperature < 15).length >= 2) cold++;
+    if (models.filter((m) => m.precipitation >= 0.5).length >= 2) rainy++;
+  }
+  if (cold >= (end - start) / 2) return "cold";
+  if (rainy >= (end - start) / 2) return "rain";
+  return null;
+}
+
 export function buildUniversalPlan(profile, {
   attractions = ALL_ATTRACTIONS,
   queueById = {},
+  weather = null,
   now = Date.now(),
   currentPosition = null,
   parkCalendar = null,
@@ -870,6 +900,8 @@ export function buildUniversalPlan(profile, {
   // A mixed snapshot still keeps individual live closures authoritative.
   const effectiveQueueById = snapshotLooksOffHours ? {} : currentQueues;
   const parkPosition = reliableParkPosition(currentPosition, profile, attractions, now);
+  const comfort = dayCount === 1 && visitWindow.state === "confirmed"
+    ? wetRideComfort(profile, weather, now) : null;
 
   const ranked = attractions
     .map((attraction) => {
@@ -882,7 +914,8 @@ export function buildUniversalPlan(profile, {
         eligibility,
         queue,
         todayAllowed,
-        score: preferenceScore(attraction, profile, planningQueue) + (eligibility.allEligible ? 58 : 0),
+        score: preferenceScore(attraction, profile, planningQueue) + (eligibility.allEligible ? 58 : 0)
+          - (comfort && attraction.wet ? 48 : 0),
       };
     })
     .filter((entry) =>
@@ -955,6 +988,7 @@ export function buildUniversalPlan(profile, {
     generatedAt: new Date().toISOString(),
     profile: normalizedPlanProfile(profile, dayCount, members),
     days,
+    ...(comfort ? { comfort } : {}),
     queueSnapshotAt: profile.queueSnapshotAt ?? null,
   };
   const validation = validatePlanSafety(plan);

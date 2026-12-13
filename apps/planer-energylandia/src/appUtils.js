@@ -62,6 +62,12 @@ export function ageRangeFor(role, value) {
   return rangeFor(value, options, role === "adult" ? { min: 18, max: 110 } : { min: 0, max: 17 });
 }
 
+export function rangeUpperBound(value, options) {
+  const index = options.findIndex((option) => option.value === value);
+  if (index < 0) return value;
+  return options[index + 1] ? options[index + 1].value - 1 : Infinity;
+}
+
 export function heightRangeLabel(value, fallback = "nie wybrano") {
   return heightRangeFor(value)?.label ?? fallback;
 }
@@ -199,7 +205,7 @@ export function queueFreshness(timestamp, now = Date.now()) {
     return { state: "unknown", label: "bez czasu aktualizacji" };
   }
   const parsed = typeof timestamp === "number" ? timestamp : Date.parse(timestamp);
-  if (!Number.isFinite(parsed)) return { state: "unknown", label: "bez czasu aktualizacji" };
+  if (!Number.isFinite(parsed) || parsed > now + 300_000) return { state: "unknown", label: "bez czasu aktualizacji" };
   const minutes = Math.max(0, Math.round((now - parsed) / 60000));
   if (minutes < 2) return { state: "fresh", label: "sprzed chwili" };
   if (minutes <= 30) return { state: "fresh", label: `${minutes} min temu` };

@@ -171,6 +171,11 @@ test("stary pomiar atrakcji i nieświeży snapshot nie udają potwierdzonego zam
     queueById: { [id]: freshQueue({ isOpen: false }) },
   });
   assert.equal(snapshotUnknown.some((entry) => entry.attraction.id === id), true);
+  const updated = replacementOptionsForPlan(stalePlan, request, {
+    now: NOW, queueSnapshotAt: Date.parse(CHECKED_AT),
+    queueById: { [id]: freshQueue({ isOpen: false }) },
+  });
+  assert.equal(updated.some((entry) => entry.attraction.id === id), false);
 });
 
 test("świeży kalendarz blokuje zamknięty dzień i slot po zamknięciu, stary pozostaje niepewny", () => {

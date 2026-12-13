@@ -6,7 +6,7 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { bundleId } from './asc.mjs';
-import { APP_ID, VERSION_ID, commandOptions, assertTarget } from './release-common.mjs';
+import { APP_ID, VERSION_ID, VERSION, commandOptions, assertTarget } from './release-common.mjs';
 import { validatePng, readManifest, existingPrefix } from './upload-screenshots.mjs';
 import { assertBuild, screenshotBlockers, selectReviewDraft } from './submit-review.mjs';
 
@@ -41,7 +41,7 @@ test('release tools default to dry-run and reject conflicting or unknown flags',
 
 test('app/version guard rejects another app, bundle or marketing version', () => {
   const app = { id: APP_ID, attributes: { bundleId } };
-  const version = { id: VERSION_ID, attributes: { platform: 'IOS', versionString: '1.0' }, relationships: { app: { data: { id: APP_ID } } } };
+  const version = { id: VERSION_ID, attributes: { platform: 'IOS', versionString: VERSION }, relationships: { app: { data: { id: APP_ID } } } };
   assert.doesNotThrow(() => assertTarget(app, version));
   assert.throws(() => assertTarget({ ...app, id: '6789961777' }, version));
   assert.throws(() => assertTarget({ ...app, attributes: { bundleId: 'pl.mieszkomahboob.zabhop' } }, version));
@@ -70,7 +70,7 @@ test('corrupt chunks, truncated PNGs and malformed pixels fail', () => {
 test('manifest ties both device sets to exact SHA-256 and intended release', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'pogodapark-release-manifest-'));
   try {
-    const manifest = { schemaVersion: 1, appId: APP_ID, bundleId, appStoreVersionId: VERSION_ID, version: '1.0', buildNumber: '20260904120000', locale: 'pl', sets: [
+    const manifest = { schemaVersion: 1, appId: APP_ID, bundleId, appStoreVersionId: VERSION_ID, version: VERSION, buildNumber: '20260904120000', locale: 'pl', sets: [
       { displayType: 'APP_IPHONE_67', files: [{ path: 'phone.png', sha256: createHash('sha256').update(phone).digest('hex') }] },
       { displayType: 'APP_IPAD_PRO_3GEN_129', files: [{ path: 'ipad.png', sha256: createHash('sha256').update(ipad).digest('hex') }] },
     ] };
@@ -106,7 +106,7 @@ test('existing different, failed or extra screenshots cannot be overwritten', ()
 
 const buildNumber = '20260904120000';
 function buildFixture() {
-  return { build: { id: 'build-1', attributes: { version: buildNumber, processingState: 'VALID', expired: false, buildAudienceType: 'APP_STORE_ELIGIBLE', usesNonExemptEncryption: false }, relationships: { app: { data: { id: APP_ID } }, preReleaseVersion: { data: { id: 'pre-1' } } } }, included: [{ id: APP_ID, type: 'apps', attributes: { bundleId } }, { id: 'pre-1', type: 'preReleaseVersions', attributes: { version: '1.0', platform: 'IOS' } }] };
+  return { build: { id: 'build-1', attributes: { version: buildNumber, processingState: 'VALID', expired: false, buildAudienceType: 'APP_STORE_ELIGIBLE', usesNonExemptEncryption: false }, relationships: { app: { data: { id: APP_ID } }, preReleaseVersion: { data: { id: 'pre-1' } } } }, included: [{ id: APP_ID, type: 'apps', attributes: { bundleId } }, { id: 'pre-1', type: 'preReleaseVersions', attributes: { version: VERSION, platform: 'IOS' } }] };
 }
 test('submission accepts only exact valid eligible build with resolved encryption', () => {
   const { build, included } = buildFixture();

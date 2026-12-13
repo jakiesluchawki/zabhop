@@ -142,7 +142,9 @@ export function parkCalendarFreshness(calendar, now = Date.now()) {
     ? "sprawdzono przed chwilą"
     : ageMinutes < 120
       ? `sprawdzono ${ageMinutes} min temu`
-      : `sprawdzono ${Math.round(ageMinutes / 60)} godz. temu`;
+      : ageMinutes < 48 * 60
+        ? `sprawdzono ${Math.round(ageMinutes / 60)} godz. temu`
+        : `sprawdzono ${Math.floor(ageMinutes / (24 * 60))} dni temu`;
 
   return {
     state: ageMs <= PARK_CALENDAR_MAX_AGE_MS ? "fresh" : "stale",

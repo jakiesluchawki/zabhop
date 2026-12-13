@@ -15,7 +15,20 @@
                     <view key="view" userInteractionEnabled="NO" contentMode="scaleToFill" id="snD-IY-ifK">
                         <rect key="frame" x="0.0" y="0.0" width="375" height="667"/>
                         <autoresizingMask key="autoresizingMask"/>
+                        <subviews>
+                            <imageView clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleAspectFit" image="ParkMark" translatesAutoresizingMaskIntoConstraints="NO" id="pgo-Lg-s1D">
+                                <rect key="frame" x="155.5" y="301.5" width="64" height="64"/>
+                                <constraints>
+                                    <constraint firstAttribute="width" constant="64" id="pgo-wd-q4T"/>
+                                    <constraint firstAttribute="height" constant="64" id="pgo-ht-r7K"/>
+                                </constraints>
+                            </imageView>
+                        </subviews>
                         <color key="backgroundColor" red="1" green="0.9725490196" blue="0.9411764706" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+                        <constraints>
+                            <constraint firstItem="pgo-Lg-s1D" firstAttribute="centerX" secondItem="snD-IY-ifK" secondAttribute="centerX" id="pgo-cx-c2a"/>
+                            <constraint firstItem="pgo-Lg-s1D" firstAttribute="centerY" secondItem="snD-IY-ifK" secondAttribute="centerY" id="pgo-cy-i3H"/>
+                        </constraints>
                     </view>
                 </viewController>
                 <placeholder placeholderIdentifier="IBFirstResponder" id="iYj-Kq-Ea1" userLabel="First Responder" sceneMemberID="firstResponder"/>
@@ -24,7 +37,7 @@
         </scene>
     </scenes>
     <resources>
-        <image name="Splash" width="1366" height="1366"/>
+        <image name="ParkMark" width="64" height="64"/>
         <systemColor name="systemBackgroundColor">
             <color white="1" alpha="1" colorSpace="custom" customColorSpace="genericGamma22GrayColorSpace"/>
         </systemColor>

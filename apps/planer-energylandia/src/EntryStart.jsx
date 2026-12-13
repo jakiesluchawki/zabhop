@@ -1,6 +1,6 @@
-import { ArrowRight, CloudSun, MapTrifold } from "@phosphor-icons/react";
+import { ArrowRight, ArrowUpRight, CloudSun, MapTrifold } from "@phosphor-icons/react";
 import { AppInfoLinks } from "./AppInfoLinks.jsx";
-import { isNativeApp } from "./native.js";
+import { isNativeApp, isLocalDemo } from "./native.js";
 
 export function EntryStart({ onWeather, onPlan, onResume }) {
   return (
@@ -9,13 +9,17 @@ export function EntryStart({ onWeather, onPlan, onResume }) {
         <header className="entry-brand">
           <img src={`${import.meta.env.BASE_URL}icon-192-v3.png`} alt="" width="42" height="42" />
           <div><p>PogodaPark</p><span>ENERGYLANDIA • POGODA + PLAN</span></div>
-          {!isNativeApp() && <span>BETA</span>}
+          {!isNativeApp() && (isLocalDemo ? <span>PODGLĄD</span> : (
+            <a className="entry-store" href="https://apps.apple.com/pl/app/pogodapark/id6808553115" target="_blank" rel="noreferrer" aria-label="PogodaPark w App Store na iPhone’a i iPada">
+              App Store <ArrowUpRight size={15} weight="bold" aria-hidden="true" />
+            </a>
+          ))}
         </header>
 
         <section className="entry-intro">
           <p className="eyebrow">JEDNA APLIKACJA • DWIE DECYZJE</p>
           <h1>Najpierw decyzja.<br /><i>Potem dobry dzień.</i></h1>
-          <p>Sprawdźcie, czy warto jechać — albo od razu ułóżcie bezpieczną trasę dopasowaną do całej grupy.</p>
+          <p>Sprawdźcie, kiedy warto jechać, albo od razu ułóżcie trasę dopasowaną do całej grupy.</p>
           <figure className="entry-illustration">
             <img
               src={`${import.meta.env.BASE_URL}assets/entry-choice-v1.jpg`}
@@ -42,7 +46,7 @@ export function EntryStart({ onWeather, onPlan, onResume }) {
           {onResume && <button className="entry-resume" type="button" onClick={onResume}>Wróć do zapisanego planu</button>}
         </section>
 
-        <footer>Bez konta. Pogoda i kolejki są odświeżane, a zapisany plan zostaje na tym urządzeniu.</footer>
+        <footer>Bez konta i reklam. Plan i postęp zapisują się na tym urządzeniu. Aktualne dane wymagają internetu.</footer>
       </article>
       <AppInfoLinks showNote />
     </main>

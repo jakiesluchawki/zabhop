@@ -13,10 +13,6 @@ function dateForDay(plan, dayIndex) {
   return date.toISOString().slice(0, 10);
 }
 
-function cloneDay(day) {
-  return { ...day, steps: (day.steps || []).map((step) => ({ ...step, backupAttractionIds: [...(step.backupAttractionIds || [])] })) };
-}
-
 function candidateForDay(day, shows, departure) {
   const flex = day?.steps?.at(-1);
   if (!flex || flex.kind !== "flex") return null;
@@ -80,6 +76,34 @@ function addShowToDay(day, candidate, departure) {
   };
 }
 
+// Recreate only the final reserve, including on plans reopened from a link.
+// Never rerank rides or replay a morning that has already happened.
+export function updateShowLayer(plan, showData, {
+  includeShows = plan.profile.entertainment?.includeShows === true, ...options
+} = {}) {
+  const days = plan.days.map((day) => {
+    const show = day.steps.at(-2);
+    const flex = day.steps.at(-1);
+    if (show?.kind !== "show" || flex?.kind !== "flex") return day;
+    const departure = flex.unplannedUntil ?? flex.endMin;
+    const endMin = Math.min(show.startMin + 90, departure);
+    const reserve = {
+      ...flex, id: flex.id.replace(/-after-show$/, ""), startMin: show.startMin, endMin,
+      unplannedUntil: endMin < departure ? departure : null,
+      title: "Bufor na prawdziwy park",
+      description: "Czas na dłuższe kolejki, odpoczynek lub powtórki. Wyjście o " + formatPlanTime(departure) + ".",
+    };
+    return {
+      ...day, steps: [...day.steps.slice(0, -2), reserve],
+      stats: { ...day.stats, coreEnd: formatPlanTime(show.startMin) },
+    };
+  });
+  const profile = { ...plan.profile, entertainment: { ...plan.profile.entertainment, includeShows } };
+  const base = { ...plan, profile, days };
+  const safety = validatePlanSafety(base);
+  return safety.valid ? overlayShowsOnPlan({ ...base, safety }, showData, options) : plan;
+}
+
 /**
  * The show layer is deliberately an overlay, not an input to ride ranking. It
  * only uses an already-reserved final flex window, so a successful insertion
@@ -91,7 +115,7 @@ export function overlayShowsOnPlan(basePlan, showData, { now = Date.now(), parkC
   const freshness = showScheduleFreshness(currentShows, now);
   if (freshness.state !== "fresh") return basePlan;
   const departure = timeToMinutes(basePlan.profile.departureTime, 1_200);
-  const days = basePlan.days.map(cloneDay).map((day, dayIndex) => {
+  const days = basePlan.days.map((day, dayIndex) => {
     const dateKey = dateForDay(basePlan, dayIndex);
     const shows = showsOnDate(currentShows, dateKey, { schedulableOnly: true }).filter((show) => Boolean(show.mapUrl));
     const candidate = candidateForDay(day, shows, departure);

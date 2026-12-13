@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import {
   PUBLIC_APP_URL,
   createNativeGeolocation,
@@ -15,6 +16,32 @@ test("the paper-colored iOS interface keeps status-bar text dark and legible", (
   // Capacitor LIGHT describes the background, not the text color.
   assert.equal(config.plugins.StatusBar.style, "LIGHT");
   assert.equal(config.backgroundColor, "#fff8f0");
+});
+
+test("iOS startup reads only the two disabled Capacitor flags locally and restores prompt", () => {
+  const config = JSON.parse(readFileSync(new URL("../capacitor.config.json", import.meta.url), "utf8"));
+  const controller = readFileSync(new URL("../ios/App/App/BridgeViewController.swift", import.meta.url), "utf8");
+  const script = controller.match(/let bootstrap = """\n([\s\S]*?)\n +"""/)[1];
+  const original = text => "native:" + text;
+  const window = { prompt: original };
+  let onReady;
+  const document = { addEventListener(name, cb) { if (name === "DOMContentLoaded") onReady = cb; } };
+  const location = { protocol: "capacitor:", hostname: "localhost" };
+  runInNewContext(script, { window, document, location });
+  assert.equal(window.prompt("hello"), "native:hello");
+  assert.equal(window.prompt('{"type":"CapacitorCookies.get"}'), 'native:{"type":"CapacitorCookies.get"}');
+  for (const [type, plugin] of [["CapacitorCookies.isEnabled", "CapacitorCookies"], ["CapacitorHttp", "CapacitorHttp"]]) {
+    assert.equal(config.plugins[plugin].enabled, false);
+    assert.equal(window.prompt(JSON.stringify({ type })), String(config.plugins[plugin].enabled));
+  }
+  assert.equal(window.prompt, original);
+  runInNewContext(script, { window, document, location });
+  onReady();
+  assert.equal(window.prompt, original);
+  for (const other of [{ ...location, protocol: "https:" }, { ...location, hostname: "untrusted" }]) {
+    runInNewContext(script, { window, document, location: other });
+    assert.equal(window.prompt, original);
+  }
 });
 
 test("A4 print pages allow WebKit rounding and native export rejects extra sheets", () => {

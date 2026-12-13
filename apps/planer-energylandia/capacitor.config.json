@@ -3,7 +3,7 @@
   "appName": "PogodaPark",
   "webDir": "dist",
   "backgroundColor": "#fff8f0",
-  "appendUserAgent": "PogodaPark/1.0 (+https://jakiesluchawki.github.io/zabhop/planer-energylandia/)",
+  "appendUserAgent": "PogodaPark/1.1 (+https://jakiesluchawki.github.io/zabhop/planer-energylandia/)",
   "ios": {
     "backgroundColor": "#fff8f0",
     "contentInset": "never",
@@ -12,6 +12,7 @@
     "allowsLinkPreview": false
   },
   "plugins": {
+    "CapacitorCookies": { "enabled": false },
     "CapacitorHttp": { "enabled": false },
     "SplashScreen": {
       "launchAutoHide": true,

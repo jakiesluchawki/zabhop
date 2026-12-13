@@ -27,10 +27,19 @@ test("idealna pogoda daje pozytywny, ale ostrożny werdykt przy dwóch źródła
 });
 
 test("trzy źródła liczbowe i ICM pozwalają na wysoką pewność", () => {
-  const result = evaluateWindow(hours(), { icmAvailable: true, numericSourceCount: 3 });
+  const result = evaluateWindow(hours({ providerClasses: [0, 0, 0] }), { icmAvailable: true, numericSourceCount: 3 });
   assert.equal(result.score, 100);
   assert.equal(result.label, "JEDŹ");
   assert.equal(result.confidence, "wysoka");
+});
+
+test("bez ICM tylko zgodne trzy modele przez całe okno dają średnią pewność", () => {
+  const data = hours({ providerClasses: [0, 0, 0] });
+  const options = { icmAvailable: false, numericSourceCount: 3 };
+  assert.equal(evaluateWindow(data, options).confidence, "średnia");
+  data[2].providerClasses = [0];
+  assert.equal(evaluateWindow(data, options).confidence, "niska");
+  assert.equal(evaluateWindow(hours({ providerClasses: [0, 1, 2] }), options).confidence, "niska");
 });
 
 test("ulewa przez całe okno ogranicza wynik poniżej 40", () => {
@@ -96,6 +105,19 @@ test("dzisiejszy werdykt nie proponuje godzin, które już minęły", () => {
   assert.equal(result.score, null);
   assert.equal(result.label, "ZA PÓŹNO");
   assert.equal(result.headline, "Na dziś już za późno.");
+});
+
+test("luki nie tworzą pięciogodzinnej prognozy i nie oznaczają końca dnia", () => {
+  const scattered = [11, 12, 14, 15, 17].map((hour) => ({ ...hours()[0], hour }));
+  const result = chooseRecommendation(scattered, { ...normal, earliestStart: 11 });
+  assert.equal(result.label, "BRAK DANYCH");
+  assert.equal(result.bestWindow, null);
+});
+
+test("krótka prognoza nie zmienia ulewy w zachętę do jazdy", () => {
+  const result = chooseRecommendation(hours({ precipitation: 10 }).slice(0, 3), normal);
+  assert.ok(result.score < 45);
+  assert.notEqual(result.headline, "Jedź tylko na chwilę.");
 });
 
 test("krótsza końcówka dnia ma konserwatywny limit wyniku", () => {

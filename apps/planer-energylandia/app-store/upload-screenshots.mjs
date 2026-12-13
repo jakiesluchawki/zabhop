@@ -102,7 +102,7 @@ export function existingPrefix(existing, files, receipts, setId) {
   });
 }
 
-async function uploadChunks(asset, file) {
+export async function uploadChunks(asset, file) {
   const operations = asset.attributes.uploadOperations;
   assert.ok(Array.isArray(operations) && operations.length, 'No resumable upload operations returned');
   let covered = 0;
@@ -133,7 +133,7 @@ export async function main(args = process.argv.slice(2)) {
   assert.ok(EDITABLE_STATES.has(version.attributes.appVersionState), 'Version is not editable for screenshot upload');
   let journal = { appId: APP_ID, versionId: VERSION_ID, buildNumber: manifest.buildNumber, files: [] };
   try {
-    const prior = JSON.parse(await readFile(resolve(privateDirectory, 'screenshots-upload.json'), 'utf8'));
+    const prior = JSON.parse(await readFile(resolve(privateDirectory, `screenshots-upload-${VERSION}.json`), 'utf8'));
     if (prior.appId === APP_ID && prior.versionId === VERSION_ID && prior.buildNumber === manifest.buildNumber) journal = prior;
   } catch (error) { if (error.code !== 'ENOENT') throw error; }
   const remoteSets = await listAll(`/v1/appStoreVersionLocalizations/${locale.id}/appScreenshotSets?limit=200`);
@@ -158,7 +158,7 @@ export async function main(args = process.argv.slice(2)) {
       if (!asset) {
         asset = (await api('/v1/appScreenshots', 'POST', { data: { type: 'appScreenshots', attributes: { fileName: file.fileName, fileSize: file.bytes.length }, relationships: { appScreenshotSet: { data: { type: 'appScreenshotSets', id: remoteSet.id } } } } })).data;
         journal.files.push({ id: asset.id, setId: remoteSet.id, displayType: set.displayType, fileName: file.fileName, sha256: file.sha256, checksum: file.checksum, width: file.width, height: file.height });
-        await save('screenshots-upload.json', journal);
+        await save(`screenshots-upload-${VERSION}.json`, journal);
       }
       const checksumMatches = asset.attributes.sourceFileChecksum?.toLowerCase() === file.checksum;
       if (!checksumMatches) {
@@ -181,7 +181,7 @@ export async function main(args = process.argv.slice(2)) {
     verified.push({ displayType: set.displayType, setId: set.remoteSet.id, files: assets.map((asset, index) => ({ id: asset.id, sha256: set.files[index].sha256, checksum: asset.attributes.sourceFileChecksum, state: asset.attributes.assetDeliveryState?.state })) });
   }
   const result = { ...summary, checkedAt: new Date().toISOString(), verified, allProcessed: verified.every(set => set.files.every(file => file.state === 'COMPLETE')) };
-  await save('screenshots-verified.json', result);
+  await save(`screenshots-verified-${VERSION}.json`, result);
   console.log(JSON.stringify({ allProcessed: result.allProcessed, note: result.allProcessed ? 'All screenshots ready' : 'Apple is still processing screenshots; submission will wait for COMPLETE' }));
   return result;
 }

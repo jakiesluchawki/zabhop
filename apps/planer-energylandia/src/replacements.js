@@ -85,10 +85,10 @@ function reservedAttractionIds(plan) {
   return reserved;
 }
 
-function snapshotIsTrustworthy(plan, target, now) {
+function snapshotIsTrustworthy(plan, target, now, snapshotAt = plan?.queueSnapshotAt) {
   if (target.dayIndex !== 0 || !Number.isFinite(now)) return false;
   const visitDate = visitDateForDay(plan, target.dayIndex);
-  const timestamp = finiteTimestamp(plan?.queueSnapshotAt);
+  const timestamp = finiteTimestamp(snapshotAt);
   if (!visitDate || timestamp === null || warsawDateKey(now) !== visitDate) return false;
   if (warsawDateKey(timestamp) !== visitDate) return false;
 
@@ -217,7 +217,7 @@ function officialDayAllowsTarget(plan, target, parkCalendar, now) {
 function rankedReplacementOptions(
   plan,
   request,
-  { queueById = {}, rejectedIds = [], parkCalendar = null, now = Date.now() } = {},
+  { queueById = {}, queueSnapshotAt, rejectedIds = [], parkCalendar = null, now = Date.now() } = {},
 ) {
   const target = targetFor(plan, request);
   const timestamp = now instanceof Date ? now.getTime() : Number(now);
@@ -233,7 +233,7 @@ function rankedReplacementOptions(
   const rejected = new Set(Array.isArray(rejectedIds) ? rejectedIds : []);
   const members = membersByIds(plan, target.memberIds);
   if (members.length !== target.memberIds.length || members.length === 0) return [];
-  const trustedSnapshot = snapshotIsTrustworthy(plan, target, timestamp);
+  const trustedSnapshot = snapshotIsTrustworthy(plan, target, timestamp, queueSnapshotAt);
 
   return ALL_ATTRACTIONS
     .filter((candidate) => candidate.id !== target.attraction.id)
@@ -297,7 +297,7 @@ export function replacePlannedAttraction(plan, request, replacementId, options =
   }
 
   const timestamp = options.now instanceof Date ? options.now.getTime() : Number(options.now ?? Date.now());
-  const trustedSnapshot = snapshotIsTrustworthy(plan, target, timestamp);
+  const trustedSnapshot = snapshotIsTrustworthy(plan, target, timestamp, options.queueSnapshotAt);
   const queue = trustedQueueFor(replacement.id, options.queueById || {}, trustedSnapshot, timestamp);
   const next = structuredClone(plan);
   const nextStep = next.days[target.dayIndex].steps.find((step) => step.id === target.step.id);

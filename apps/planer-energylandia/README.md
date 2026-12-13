@@ -1,8 +1,16 @@
 # PogodaPark
 
-Niezależny planer wizyty w Energylandii: porównanie prognoz, bezpieczna trasa dla całej grupy, kolejki, opcjonalne pokazy, mapa i lokalny eksport PDF. Nie jest aplikacją operatora parku.
+Niezależny planer wizyty w Energylandii: porównanie prognoz, trasa uwzględniająca wiek i wzrost uczestników, kolejki, opcjonalne pokazy, mapa i lokalny eksport PDF. Nie jest aplikacją operatora parku.
 
 Strona: https://jakiesluchawki.github.io/zabhop/planer-energylandia/
+
+[PogodaPark w App Store](https://apps.apple.com/pl/app/pogodapark/id6808553115) · [Pomoc](https://jakiesluchawki.github.io/zabhop/planer-energylandia/support.html) · [Prywatność](https://jakiesluchawki.github.io/zabhop/planer-energylandia/privacy.html)
+
+## Wersja 1.1
+
+- Dni zamknięte, niepotwierdzone godziny i aktualność danych o kolejkach są rozróżniane. Dla przyszłej wizyty nie używamy dzisiejszych kolejek.
+- Widok trasy pokazuje następny punkt, jego opis, alternatywy i położenie na mapie. Odświeżenie kolejek po rozpoczęciu wycieczki nie układa przebytej trasy od nowa.
+- Wybrany dzień i zaliczenia są zapisywane lokalnie. Dane wersji WWW i aplikacji z App Store są oddzielne. Krótki link przekazuje kopię planu, nie synchronizuje postępu.
 
 ## Rozwój
 

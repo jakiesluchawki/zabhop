@@ -49,7 +49,7 @@ import {
   replacementTargetForPlan,
   replacePlannedAttraction,
 } from "./replacements.js";
-import { overlayShowsOnPlan } from "./showPlanner.js";
+import { overlayShowsOnPlan, updateShowLayer } from "./showPlanner.js";
 import {
   createShortPlanLink,
   createShortPlanUrl,
@@ -99,16 +99,22 @@ import {
   loadAntistormNowcast,
   loadWeather,
   formatPolishDay,
+  warsawMinutes,
   OFFICIAL_PARK_CALENDAR_URL,
 } from "./weather.js";
 import { assessThreeDayWeather } from "./weatherPlan.js";
 import { RainSafetyCard, WeatherStart } from "./WeatherStart.jsx";
 import { EntryStart } from "./EntryStart.jsx";
+import { VisitStatus } from "./VisitStatus.jsx";
+import { currentProgress, commitProgress } from "./visitProgress.js";
+import { keepStartedPlan, queueContext, visitContext } from "./visitContext.js";
 import { AppInfoLinks } from "./AppInfoLinks.jsx";
+import { isLocalDemo } from "./native.js";
 import { appGeolocation, copyUrl, isNativeApp, listenNativeAppState, printPlan, PUBLIC_APP_URL, shareUrl } from "./native.js";
 
 const DRAFT_KEY = "energylandia-planner-v1:draft";
 const PLAN_KEY = "energylandia-planner-v1:plan";
+const SELECTED_DAY_KEY = "energylandia-planner-v1:selected-day";
 const COMPLETED_KEY = "energylandia-planner-v1:completed";
 const REJECTED_KEY = "energylandia-planner-v1:rejected";
 const QUEUE_REFRESH_INTERVAL_MS = 10 * 60_000;
@@ -149,7 +155,7 @@ const DEFAULT_PROFILE = Object.freeze({
   arrivalTime: "10:00",
   departureTime: "20:00",
   pace: "normal",
-  splitPolicy: "worthwhile",
+  splitPolicy: "never",
   members: [
     { id: "adult-1", role: "adult", name: "Dorosły 1", age: 18, height: 170 },
     { id: "adult-2", role: "adult", name: "Dorosły 2", age: 18, height: 170 },
@@ -599,10 +605,16 @@ function Onboarding({
     );
   const calendarFreshness = parkCalendarFreshness(parkCalendar);
   const mealMinutes = timeToMinutes(profile.meal?.time, -1);
+  const today = warsawDateKey();
+  const validVisitDate = Boolean(profile.visitStartDate && profile.visitStartDate >= today);
+  const nextOpenDays = Object.keys(parkCalendar?.days || {})
+    .filter((date) => date >= today && parkDayForDate(parkCalendar, date).state === "open")
+    .sort()
+    .slice(0, 4);
   const mealTimeValid = profile.meal.mode === "none"
     || (mealMinutes >= arrivalMinutes && mealMinutes <= departureMinutes - 30);
   const effectiveSplitPolicy = guardians < 2 ? "never" : profile.splitPolicy;
-  const canContinue = (step !== 0 || (visitTimeValid && !officiallyClosed && insideOfficialHours))
+  const canContinue = (step !== 0 || (validVisitDate && visitTimeValid && !officiallyClosed && insideOfficialHours))
     && (step !== 2 || (heightsValid && agesValid && guardians >= 1))
     && (step !== 5 || mealTimeValid);
   const freshness = queueFreshness(queueUpdatedAt);
@@ -681,7 +693,7 @@ function Onboarding({
             <h1 ref={headingRef} tabIndex="-1">Na ile dni przyjeżdżacie?</h1>
             <p className="step-lead">Rozłożymy strefy tak, żeby nie robić trzy razy tej samej pętli.</p>
             <WizardIllustration step={step} />
-            {weatherAssessment?.visit?.dayCount && (
+            {weatherAssessment?.visit?.calendarConfirmed && weatherAssessment.visit.status !== "avoid" && weatherAssessment.visit.dayCount && (
               <button className="weather-onboarding-suggestion" type="button" onClick={() => setProfile((current) => ({
                 ...current,
                 dayCount: weatherAssessment.visit.dayCount,
@@ -700,7 +712,9 @@ function Onboarding({
                 </button>
               ))}
             </div>
-            <label className="single-date-field"><span>Od którego dnia</span><input type="date" value={profile.visitStartDate || ""} min={weatherAssessment?.days?.[0]?.dateKey || undefined} onChange={(event) => setProfile((current) => ({ ...current, visitStartDate: event.target.value || null }))} /></label>
+            <label className="single-date-field"><span>Od którego dnia</span><input type="date" value={profile.visitStartDate || ""} min={today} onChange={(event) => setProfile((current) => ({ ...current, visitStartDate: event.target.value || null }))} /></label>
+            {!validVisitDate && <p className="data-status" role="alert">Wybierz dzisiejszą lub późniejszą datę wizyty.</p>}
+            {nextOpenDays.length > 0 && <div className="confirmed-date-options"><p>Potwierdzone otwarte dni · wybór jednodniowy</p><div>{nextOpenDays.map((date) => <button key={date} type="button" aria-label={`Zaplanuj dzień ${date}`} aria-pressed={profile.visitStartDate === date && profile.dayCount === 1} onClick={() => setProfile((current) => ({ ...current, visitStartDate: date, dayCount: 1 }))}>{formatPolishDay(date, true)}</button>)}</div></div>}
             {officiallyClosed && <div className="warning-note" role="alert"><WarningCircle size={21} weight="fill" /><span>{officialVisitWindow.issues?.[0] || "Oficjalny kalendarz potwierdza, że park jest zamknięty w wybranym terminie."} Wybierz inny dzień lub skróć pobyt.</span></div>}
             {!officiallyClosed && hasConfirmedHours && <p className="data-status" role="status"><span className="ready" />{selectedDayHasOfficialHours ? `Oficjalnie w pierwszym dniu: ${selectedParkDay.opensAt}–${selectedParkDay.closesAt}.` : `Potwierdzone okno wizyty: ${officialOpening}–${officialClosing}.`}{sharedWindowDiffers ? ` Wspólny plan: ${officialOpening}–${officialClosing}.` : ""} {calendarFreshness.label}. <a href={selectedParkDay?.sourceUrl || OFFICIAL_PARK_CALENDAR_URL} target="_blank" rel="noreferrer">Źródło</a></p>}
             {!officiallyClosed && !hasConfirmedHours && parkCalendarStatus !== "loading" && <p className="data-status" role="status"><span />Godziny otwarcia nie są potwierdzone. <a href={OFFICIAL_PARK_CALENDAR_URL} target="_blank" rel="noreferrer">Sprawdź oficjalny kalendarz</a>.</p>}
@@ -731,7 +745,7 @@ function Onboarding({
           <>
             <p className="eyebrow">BEZPIECZEŃSTWO PRZEDE WSZYSTKIM</p>
             <h1 ref={headingRef} tabIndex="-1">Wiek i wzrost każdej osoby</h1>
-            <p className="step-lead">Wybierz przedział, nie wpisuj liczb. Plan liczy dolną granicę zakresu; pomiar przy wejściu zawsze ma ostatnie słowo.</p>
+            <p className="step-lead">Sprawdzamy cały przedział: dolną granicę przy minimum, górną przy maksimum. O wejściu decyduje obsługa.</p>
             <WizardIllustration step={step} />
             <div className="member-stack">
               {profile.members.map((member, index) => (
@@ -916,6 +930,7 @@ function ReplacementSheet({
   plan,
   request,
   queueById,
+  queueSnapshotAt,
   rejectedIds,
   parkCalendar,
   onReplace,
@@ -927,10 +942,11 @@ function ReplacementSheet({
   const options = useMemo(
     () => replacementOptionsForPlan(plan, request, {
       queueById,
+      queueSnapshotAt,
       rejectedIds,
       parkCalendar,
     }),
-    [parkCalendar, plan, queueById, rejectedIds, request],
+    [parkCalendar, plan, queueById, queueSnapshotAt, rejectedIds, request],
   );
 
   useLayoutEffect(() => {
@@ -977,7 +993,7 @@ function ReplacementSheet({
       <div className="sheet-backdrop" onClick={onClose} aria-hidden="true" />
       <section ref={sheetRef} className="detail-sheet replacement-sheet" role="dialog" aria-modal="true" aria-labelledby="replacement-title">
         <div className="sheet-handle" />
-        <header><div><p className="eyebrow">TEN SAM BEZPIECZNY SLOT</p><h2 id="replacement-title">Wymień {target.attraction.name}</h2></div><button ref={closeRef} className="icon-button" type="button" onClick={onClose} aria-label="Zamknij"><X size={22} weight="bold" /></button></header>
+        <header><div><p className="eyebrow">W TYM SAMYM CZASIE</p><h2 id="replacement-title">Wymień {target.attraction.name}</h2></div><button ref={closeRef} className="icon-button" type="button" onClick={onClose} aria-label="Zamknij"><X size={22} weight="bold" /></button></header>
         <p className="replacement-intro">Gdy komuś nie podoba się motyw albo wygląd atrakcji, wybierzcie inną. Zmieniam tylko ten punkt — skład <strong>{riders}</strong>, obiad, bufory i godzina końca zostają bez zmian.</p>
         {options.length > 0 ? (
           <div className="replacement-options">
@@ -1318,14 +1334,24 @@ function PlanView({
   onToggleShows,
 }) {
   const planHeadingRef = useRef(null);
-  const [selectedDay, setSelectedDay] = useState(0);
+  const completedKey = useMemo(() => completedNamespaceFor(plan), [plan]);
+  const savingProgress = useRef(false);
+  const [selectedDay, setSelectedDay] = useState(() => {
+    const stored = readStored(SELECTED_DAY_KEY);
+    const checkpoint = currentProgress(completedKey)?.day;
+    const saved = checkpoint?.plan === plan.generatedAt && (checkpoint.at > (stored?.at || 0))
+      ? checkpoint : stored;
+    const today = warsawDateKey();
+    if (saved?.plan === plan.generatedAt && saved?.on === today
+      && Number.isInteger(saved.index) && plan.days[saved.index]) return saved.index;
+    return Math.max(0, plan.days.findIndex((_, index) => offsetDateKey(plan.profile.visitStartDate, index) === today));
+  });
   const [selectedId, setSelectedId] = useState(null);
   const [showToilets, setShowToilets] = useState(false);
   const { position, status: locationStatus, locate } = useUserLocation();
-  const completedKey = useMemo(() => completedNamespaceFor(plan), [plan]);
   const rejectedKey = useMemo(() => rejectedNamespaceFor(plan), [plan]);
   const [completedIds, setCompletedIds] = useState(() => {
-    const stored = readStored(completedKey, []);
+    const stored = currentProgress(completedKey)?.completed ?? readStored(completedKey, []);
     return Array.isArray(stored) ? [...new Set(stored.filter((id) => ALL_ATTRACTIONS_BY_ID[id]))] : [];
   });
   const [rejectedIds, setRejectedIds] = useState(() => {
@@ -1343,7 +1369,7 @@ function PlanView({
   const [showLocalFallback, setShowLocalFallback] = useState(false);
   const shareUrlRef = useRef(null);
   const shortLinkPromiseRef = useRef(null);
-  const day = annotatedDay(plan.days[selectedDay] ?? plan.days[0] ?? { steps: [], stats: {} });
+  const day = useMemo(() => annotatedDay(plan.days[selectedDay] ?? plan.days[0] ?? { steps: [], stats: {} }), [plan, selectedDay]);
   const queueById = useMemo(
     () => Object.fromEntries(ALL_ATTRACTIONS.map((attraction) => [attraction.id, queueForAttraction(attraction, queues)])),
     [queues],
@@ -1362,7 +1388,8 @@ function PlanView({
       selectedParkDay.opensAt !== day.stats.start
       || selectedParkDay.closesAt !== day.stats.end
     );
-  const mapItems = planMapItems(day);
+  const mapItems = useMemo(() => planMapItems(day), [day]);
+  const selectMapItem = useCallback((ride) => setSelectedId(ride.id), []);
   const compactPlanUrl = useMemo(() => createPlanUrl(plan), [plan]);
   const planUrl = shortPlanUrl || compactPlanUrl;
   const compactPlanUrlRef = useRef(compactPlanUrl);
@@ -1372,10 +1399,24 @@ function PlanView({
     return [];
   });
   const nextAttractionId = dayAttractionIds.find((id) => !completedIds.includes(id));
+  const nowMinutes = warsawMinutes();
+  const dayContext = visitContext(selectedParkDay, { dateKey: selectedVisitDate, today: warsawDateKey(), nowMinutes });
+  const showLiveAlertFirst = liveQueuesApplyToSelectedDay && dayContext.state !== "ended"
+    && dayContext.state !== "closed" && (!selectedDayOfficialHours || nowMinutes >= timeToMinutes(selectedParkDay.opensAt) - 60);
+  const hasProgress = keepStartedPlan(completedIds);
   const firstRide = ALL_ATTRACTIONS_BY_ID[nextAttractionId];
   const firstRideDistance = firstRide ? distanceCopy(position, firstRide) : null;
   const firstRideQueue = firstRide ? queueForAttraction(firstRide, queues) : null;
-  const firstRideStep = day.steps.find((item) => item.kind === "ride" && item.attractionId === firstRide?.id);
+  const nextStep = firstRide && day.steps.find((item) => item.kind === "ride"
+    ? item.attractionId === firstRide.id
+    : item.kind === "split" && item.assignments.some((branch) => branch.attractionId === firstRide.id));
+  const branchIndex = nextStep?.assignments?.findIndex((branch) => branch.attractionId === firstRide.id);
+  const firstRideStep = nextStep?.assignments?.[branchIndex] ?? nextStep;
+  const nextRequest = nextStep ? { dayIndex: selectedDay, stepId: nextStep.id, assignmentIndex: branchIndex } : null;
+  const queueContextOptions = { isToday: liveQueuesApplyToSelectedDay, parkDay: selectedParkDay, nowMinutes };
+  const nextQueue = queueContext(firstRideQueue, { ...queueContextOptions, plannedMinutes: firstRideStep?.queueMinutes });
+  const replacementSnapshotAt = liveQueuesApplyToSelectedDay && nextQueue.state !== "outside-hours"
+    ? queues?.updatedAt ?? null : null;
   const isLocating = locationStatus === "loading" || locationStatus === "refreshing";
   const locationAccuracy = Number.isFinite(position?.accuracy) ? Math.round(position.accuracy) : null;
   const locationButtonLabel = isLocating
@@ -1402,8 +1443,9 @@ function PlanView({
   const trustedFirstRideQueue = liveQueuesApplyToSelectedDay
     && firstRideQueue?.freshness === "fresh"
     && firstRideQueue?.stale !== true;
-  const nextRideUnavailable = trustedFirstRideQueue && firstRideQueue?.isOpen === false;
+  const nextRideUnavailable = nextQueue.state === "closed";
   const nextRideQueueIncreased = trustedFirstRideQueue
+    && nextQueue.state === "live"
     && Number.isFinite(firstRideQueue?.waitTime)
     && Number.isFinite(firstRideStep?.queueMinutes)
     && firstRideQueue.waitTime >= firstRideStep.queueMinutes + 15;
@@ -1418,7 +1460,9 @@ function PlanView({
   useLayoutEffect(() => {
     planHeadingRef.current?.focus({ preventScroll: true });
   }, []);
-  useEffect(() => writeStored(completedKey, completedIds), [completedIds, completedKey]);
+  useEffect(() => writeStored(SELECTED_DAY_KEY, {
+    plan: plan.generatedAt, on: warsawDateKey(), index: selectedDay, at: Date.now(),
+  }), [plan.generatedAt, selectedDay]);
   useEffect(() => writeStored(rejectedKey, rejectedIds), [rejectedIds, rejectedKey]);
   useEffect(() => { if (notice) { const timeout = window.setTimeout(() => setNotice(""), 2400); return () => window.clearTimeout(timeout); } return undefined; }, [notice]);
   useEffect(() => setSelectedId(null), [selectedDay]);
@@ -1440,26 +1484,38 @@ function PlanView({
     setShowLocalFallback(false);
   }, [compactPlanUrl]);
 
-  const toggleCompleted = (id) => {
+  const toggleCompleted = async (id) => {
+    if (savingProgress.current) return;
+    savingProgress.current = true;
     const attraction = ALL_ATTRACTIONS_BY_ID[id];
     const wasCompleted = completedIds.includes(id);
-    setCompletedIds((current) => wasCompleted ? current.filter((item) => item !== id) : [...current, id]);
+    const completed = wasCompleted ? completedIds.filter((item) => item !== id) : [...completedIds, id];
+    writeStored(completedKey, completed);
+    const saved = await commitProgress({
+      key: completedKey, completed,
+      day: { plan: plan.generatedAt, on: warsawDateKey(), index: selectedDay, at: Date.now() },
+    });
+    savingProgress.current = false;
+    setCompletedIds(completed);
+    if (!saved) {
+      setNotice("Nie mogę potwierdzić zapisu. Po zamknięciu postęp może zniknąć.");
+      return;
+    }
     setNotice(wasCompleted ? `Przywrócono: ${attraction?.name ?? "atrakcja"}` : `Zaliczone: ${attraction?.name ?? "atrakcja"}`);
   };
   const closeDetail = useCallback(() => setSelectedId(null), []);
   const closeReplacement = useCallback(() => setReplacementRequest(null), []);
   const handleReplace = (replacementId) => {
-    if (!replacementRequest) return;
+    if (!replacementRequest || savingProgress.current) return;
     const target = replacementTargetForPlan(plan, replacementRequest);
     const nextRejectedIds = target
       ? [...new Set([...rejectedIds, target.attraction.id])]
       : rejectedIds;
     try {
-      onReplaceAttraction(replacementRequest, replacementId, queueById);
+      onReplaceAttraction(replacementRequest, replacementId, queueById, replacementSnapshotAt);
       setRejectedIds(nextRejectedIds);
-      if (target) setCompletedIds((current) => current.filter((id) => id !== target.attraction.id));
       setReplacementRequest(null);
-      setNotice("Atrakcja wymieniona — godziny, obiad i bezpieczeństwo zostały zachowane");
+      setNotice("Atrakcja wymieniona. Godziny i przerwa na obiad bez zmian.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Nie udało się bezpiecznie wymienić atrakcji");
     }
@@ -1468,8 +1524,10 @@ function PlanView({
     if (reanalyzing) return;
     setReanalyzing(true);
     try {
-      const result = await onReanalyze(position, rejectedIds);
-      if (result?.status === "updated" && result.freshness === "fresh") {
+      const result = await onReanalyze(position, rejectedIds, completedIds);
+      if (result?.preserved) {
+        setNotice(result.status === "updated" ? "Kolejki odświeżone. Zaliczone punkty i godziny pozostają bez zmian." : "Brak nowszych danych. Rozpoczęta trasa pozostaje bez zmian.");
+      } else if (result?.status === "updated" && result.freshness === "fresh") {
         setNotice("Plan przeliczony na świeżych kolejkach");
       } else if (result?.status === "updated") {
         setNotice("Plan przeliczony — kolejki mogą być nieaktualne");
@@ -1545,26 +1603,40 @@ function PlanView({
   return (
     <>
       <main className="plan-shell screen-app">
-        <header className="plan-topbar"><div><p className="eyebrow">PLAN DLA WAS</p><h1 ref={planHeadingRef} tabIndex="-1">Wasza Energylandia</h1></div><div className="plan-topbar-actions"><button type="button" onClick={handleReanalyze} disabled={reanalyzing}><ArrowClockwise className={reanalyzing ? "spin" : ""} size={17} /> {reanalyzing ? "Liczę…" : "Przelicz"}</button><button type="button" onClick={onEdit}><PencilSimple size={17} /> Zmień</button></div></header>
+        <header className="plan-topbar"><div><p className="eyebrow">PLAN DLA WAS</p><h1 ref={planHeadingRef} tabIndex="-1">Wasza Energylandia</h1></div><div className="plan-topbar-actions"><button type="button" onClick={handleReanalyze} disabled={reanalyzing}><ArrowClockwise className={reanalyzing ? "spin" : ""} size={17} /> {reanalyzing ? "Sprawdzam…" : hasProgress ? "Odśwież kolejki" : "Przelicz"}</button><button type="button" onClick={onEdit}><PencilSimple size={17} /> Zmień</button></div></header>
         {!plan.safety?.valid && <div className="safety-alert"><WarningCircle size={22} weight="fill" /><span><strong>Plan wymaga poprawy</strong><small>{plan.safety?.issues?.[0]}</small></span></div>}
-        {selectedParkDay.state === "closed" && <div className="safety-alert"><WarningCircle size={22} weight="fill" /><span><strong>Park jest zamknięty w tym dniu</strong><small>Oficjalny kalendarz potwierdza zamknięcie. Zmień datę wizyty przed wyjazdem.</small></span></div>}
-        <RainSafetyCard assessment={weatherAssessment} status={weatherStatus} onRefresh={onRefreshWeather} compact />
+        {plan.days.length > 1 && <nav className="day-tabs" aria-label="Dni planu">
+          {plan.days.map((item, index) => (
+            <button key={item.day} type="button" className={selectedDay === index ? "selected" : ""}
+              aria-pressed={selectedDay === index} aria-current={selectedDay === index ? "step" : undefined}
+              onClick={() => setSelectedDay(index)}>
+              Dzień {item.day}<small>{planDayDateLabel(plan, index, true)}</small>
+            </button>
+          ))}
+        </nav>}
+        <VisitStatus parkDay={selectedParkDay} calendar={parkCalendar} dateKey={selectedVisitDate} today={warsawDateKey()} nowMinutes={nowMinutes} loading={parkCalendarStatus === "loading"} />
+        {showLiveAlertFirst && <RainSafetyCard assessment={weatherAssessment} status={weatherStatus} onRefresh={onRefreshWeather} compact />}
         <section className="plan-hero" aria-live="polite">
-          <p>DZIEŃ {day.day ?? selectedDay + 1} Z {plan.days.length} • {plan.profile.members.length} OSÓB</p>
-          <h2>{firstRide ? <>{completedToday > 0 ? "Teraz czas na" : "Zacznijcie od"}<br /><em>{firstRide.name}</em></> : `Dzień ${day.day ?? selectedDay + 1} zaliczony`}</h2>
-          <span>{firstRide ? "Najpierw bezpieczeństwo, potem zgodność z waszym apetytem, kolejki i logiczny marsz." : "Wszystkie atrakcje zaplanowane na ten dzień są już oznaczone jako zaliczone."}</span>
+          <p>{formatPolishDay(selectedVisitDate, true).toUpperCase()} · {completedToday}/{dayAttractionIds.length} ZALICZONYCH</p>
+          {nextStep?.kind === "split" && <strong className="next-group">Podział · {firstRideStep.memberIds.map((id) => memberLabel(plan.profile.members.find((member) => member.id === id))).join(", ")} · spotkanie {nextStep.reunion.time}</strong>}
+          <h2>{firstRide ? <>{!dayContext.actionable || !liveQueuesApplyToSelectedDay ? "W waszym planie" : nextRideUnavailable ? "Ten punkt warto zmienić" : completedToday > 0 ? "Następny przystanek" : "Zacznijcie od"}<br /><em>{firstRide.name}</em></> : `Atrakcje dnia ${day.day ?? selectedDay + 1} zaliczone`}</h2>
+          <span>{firstRide ? `${zoneLabel(firstRide.zone)} · ${attractionLabel(firstRide)}` : "Wszystkie zaplanowane atrakcje są oznaczone jako zaliczone. Obiad, pokazy i czas odpoczynku pozostają w planie poniżej."}</span>
+          {firstRide && !["past", "closed", "ended"].includes(dayContext.state) && <p className={`next-queue ${nextQueue.state}`}>{nextQueue.label}</p>}
+          {plan.comfort && !hasProgress && <small>Przy układaniu trasy obniżyliśmy priorytet mokrych atrakcji. Modele na czas wizyty wskazywały {plan.comfort === "cold" ? "chłód" : "opady"}.</small>}
           {firstRideDistance && <small className="hero-distance"><Footprints size={16} weight="duotone" /> <strong>Od was:</strong> {firstRideDistance}</small>}
-          {nextRideUnavailable && <p className="location-message warning" role="status">Ostatnia potwierdzona migawka wskazuje, że {firstRide.name} może być chwilowo niedostępna. Przelicz trasę przed dojściem.</p>}
-          {!nextRideUnavailable && nextRideQueueIncreased && <p className="location-message warning" role="status">Kolejka do {firstRide.name} wzrosła do około {firstRideQueue.waitTime} min. Warto przeliczyć kolejność zwiedzania.</p>}
+          {nextRideUnavailable && <p className="location-message warning" role="status">Sprawdź u obsługi lub wymień ten punkt przed dojściem. Nie zmieniamy trasy bez waszej decyzji.</p>}
+          {!nextRideUnavailable && nextRideQueueIncreased && <p className="location-message warning" role="status">Kolejka wzrosła o co najmniej 15 min względem planu. Możecie wymienić ten punkt, zachowując obiad i resztę dnia.</p>}
           {firstRide && !firstRideDistance && locationStatus !== "denied" && locationStatus !== "unsupported" && <button className="hero-location-button" type="button" onClick={locate} disabled={isLocating}><Crosshair size={18} weight="bold" /><span><strong>{isLocating ? "Szukam waszej pozycji…" : locationStatus === "timeout" || locationStatus === "error" ? "Spróbuj ustalić pozycję" : "Włącz lokalizację"}</strong><small>{isLocating ? "Za chwilę pokażę metry do każdej atrakcji." : "Pokażę metry i czas dojścia do każdej atrakcji."}</small></span></button>}
           {firstRide && <button className="hero-next-button" type="button" aria-haspopup="dialog" onClick={() => setSelectedId(firstRide.id)}>Opis i prowadzenie <CaretRight size={18} /></button>}
+          {firstRide && <div className="next-stop-actions"><button type="button" onClick={() => toggleCompleted(firstRide.id)}><CheckCircle size={20} />Zaliczone — dalej</button>{nextRequest && <button type="button" onClick={() => setReplacementRequest(nextRequest)}><ArrowClockwise size={18} />Wymień następny punkt</button>}</div>}
+          {completedToday > 0 && <button className="undo-last" type="button" onClick={() => toggleCompleted(completedIds.findLast((id) => dayAttractionIds.includes(id)))}>Cofnij ostatnie zaliczenie</button>}
         </section>
-        <nav className="day-tabs" aria-label="Dni planu">{plan.days.map((item, index) => { const dateLabel = planDayDateLabel(plan, index, true); return <button key={item.day} type="button" className={selectedDay === index ? "selected" : ""} aria-pressed={selectedDay === index} aria-current={selectedDay === index ? "step" : undefined} onClick={() => { setSelectedDay(index); setNotice(`Pokazuję dzień ${item.day}`); }}>Dzień {item.day}<small>{dateLabel ? `${dateLabel} · ` : ""}{item.stats.attractions} atrakcji</small></button>; })}</nav>
+        {!showLiveAlertFirst && <RainSafetyCard assessment={weatherAssessment} status={weatherStatus} onRefresh={onRefreshWeather} inPark={false} compact />}
 
         <section className="plan-map-card" aria-labelledby="map-title">
-          <div className="section-heading"><div><p className="eyebrow">TRASA NA DZISIAJ</p><h2 id="map-title">Mapa dnia</h2></div><div className="map-controls"><button type="button" className={`location-control ${position ? "active" : ""}`} onClick={locate} disabled={isLocating} aria-label={`${locationButtonLabel}. Pokaż odległości od aktualnej pozycji.`}><Crosshair size={18} weight="bold" /> {locationButtonLabel}</button><button type="button" className={showToilets ? "active" : ""} aria-pressed={showToilets} onClick={() => setShowToilets((value) => !value)}><Toilet size={18} weight="fill" /> WC</button></div></div>
+          <div className="section-heading"><div><p className="eyebrow">{formatPolishDay(selectedVisitDate, true).toUpperCase()}</p><h2 id="map-title">Mapa dnia</h2></div><div className="map-controls"><button type="button" className={`location-control ${position ? "active" : ""}`} onClick={locate} disabled={isLocating} aria-label={`${locationButtonLabel}. Pokaż odległości od aktualnej pozycji.`}><Crosshair size={18} weight="bold" /> {locationButtonLabel}</button><button type="button" className={showToilets ? "active" : ""} aria-pressed={showToilets} onClick={() => setShowToilets((value) => !value)}><Toilet size={18} weight="fill" /> WC</button></div></div>
           <Suspense fallback={<div className="planner-map" role="status" aria-label="Ładuję mapę Energylandii" />}>
-            <PlannerMap items={mapItems} toilets={TOILETS} completedIds={completedIds} selectedId={selectedId} position={position} showToilets={showToilets} onSelect={(ride) => setSelectedId(ride.id)} />
+            <PlannerMap items={mapItems} toilets={TOILETS} completedIds={completedIds} selectedId={selectedId} nextId={nextAttractionId} position={position} showToilets={showToilets} onSelect={selectMapItem} />
           </Suspense>
           {locationStatus === "idle" && <p className="location-message">Włącz GPS, aby zobaczyć w planie metry i orientacyjny czas dojścia od was do każdej atrakcji.</p>}
           {isLocating && <p className="location-message" role="status">Ustalam pozycję telefonu. Gdy ją złapię, odległości pojawią się przy każdej atrakcji.</p>}
@@ -1576,10 +1648,10 @@ function PlanView({
           <div className="day-stats"><span><Clock size={16} /> {day.stats.start}–{day.stats.end}</span><span><MapTrifold size={16} /> ~{day.stats.walkingMinutes} min marszu</span><span><CheckCircle size={16} /> {completedToday}/{dayAttractionIds.length}</span></div>
           {selectedDayOfficialHours && <p className="queue-snapshot">Oficjalne godziny tego dnia: {selectedParkDay.opensAt}–{selectedParkDay.closesAt} · {calendarFreshness.label}.{sharedPlanWindow ? ` Wspólny plan wszystkich dni: ${day.stats.start}–${day.stats.end}.` : ""} <a href={selectedParkDay.sourceUrl || OFFICIAL_PARK_CALENDAR_URL} target="_blank" rel="noreferrer">Kalendarz parku</a>.</p>}
           {selectedParkDay.state === "unknown" && parkCalendarStatus !== "loading" && <p className="queue-snapshot">Godziny działania w tym dniu nie są potwierdzone. <a href={OFFICIAL_PARK_CALENDAR_URL} target="_blank" rel="noreferrer">Sprawdź oficjalny kalendarz parku</a>.</p>}
-          <p className="queue-snapshot">{liveQueuesApplyToSelectedDay ? <>Plan oparty na kolejkach: {queueSnapshot.label}{queueSnapshotUnconfirmed ? " — bez potwierdzenia dostępności atrakcji" : ""}.{queueStatus === "stale" ? " Nie udało się pobrać nowszej migawki." : newerQueueSnapshot ? ` Dostępna nowsza migawka (${latestQueueSnapshot.label}) — przelicz plan.` : ""}</> : "Dla przyszłego dnia nie udajemy dzisiejszych kolejek ani dostępności atrakcji."}</p>
+          <p className="queue-snapshot">{liveQueuesApplyToSelectedDay ? <>Plan ułożono na migawce: {queueSnapshot.label}{queueSnapshotUnconfirmed ? " — bez potwierdzenia dostępności atrakcji" : ""}. Aktualne kolejki pokazujemy osobno przy punktach.{queueStatus === "stale" ? " Nie udało się pobrać nowszej migawki." : newerQueueSnapshot ? ` Nowszy odczyt: ${latestQueueSnapshot.label}.` : ""}</> : "Dla przyszłego dnia nie udajemy dzisiejszych kolejek ani dostępności atrakcji."}</p>
         </section>
 
-        <ShowSchedulePanel plan={plan} day={day} selectedDay={selectedDay} schedule={showSchedule} status={showStatus} onRefresh={() => onRefreshShows(rejectedIds)} onToggle={(includeShows) => onToggleShows(includeShows, rejectedIds)} />
+        <ShowSchedulePanel plan={plan} day={day} selectedDay={selectedDay} schedule={showSchedule} status={showStatus} onRefresh={onRefreshShows} onToggle={onToggleShows} />
 
         <section className="timeline-section" aria-labelledby="timeline-title">
           <div className="section-heading"><div><p className="eyebrow">PO KOLEI, BEZ CHAOSU</p><h2 id="timeline-title">Plan dnia</h2></div></div>
@@ -1592,14 +1664,31 @@ function PlanView({
                 const ride = ALL_ATTRACTIONS_BY_ID[step.attractionId];
                 const completed = completedIds.includes(ride.id);
                 const liveDistance = distanceCopy(position, ride);
-                return <article className={`timeline-ride ${completed ? "completed" : ""}`} key={step.id}><span className="timeline-time">{formatPlanTime(step.startMin)}</span><button className="ride-content" type="button" onClick={() => setSelectedId(ride.id)}><span className="route-number">{step.sequence}</span><span><em>WSZYSCY • {zoneLabel(ride.zone)}</em><h3>{ride.name}</h3><p>{attractionLabel(ride)}{Number.isFinite(step.queueMinutes) ? ` · kolejka ${step.queueMinutes} min` : ""}</p>{liveDistance && <small className="distance-meta" aria-label={`Odległość od was: ${liveDistance}`}><Footprints size={13} weight="duotone" /> <span>OD WAS</span> · {liveDistance}</small>}</span><CaretRight size={18} /></button><div className="ride-actions"><button className="replace-button" type="button" aria-label={`Wymień atrakcję: ${ride.name}`} title="Wymień tę atrakcję" onClick={() => setReplacementRequest({ dayIndex: selectedDay, stepId: step.id })}><ArrowClockwise size={19} weight="bold" /></button><button className="complete-button" type="button" aria-pressed={completed} aria-label={`${completed ? "Cofnij zaliczenie" : "Oznacz jako zaliczoną"}: ${ride.name}`} onClick={() => toggleCompleted(ride.id)}><CheckCircle size={23} weight={completed ? "fill" : "regular"} /></button></div></article>;
+                const queue = queueContext(queueById[ride.id], { ...queueContextOptions, plannedMinutes: step.queueMinutes });
+                return <article className={`timeline-ride ${completed ? "completed" : ""} ${ride.id === nextAttractionId ? "is-next" : ""}`} key={step.id}>
+                  <span className="timeline-time">{formatPlanTime(step.startMin)}</span>
+                  <button className="ride-content" type="button" onClick={() => setSelectedId(ride.id)}>
+                    <span className="route-number">{step.sequence}</span>
+                    <span><em>{ride.id === nextAttractionId ? "NASTĘPNY PUNKT" : "WSZYSCY"} • {zoneLabel(ride.zone)}</em><h3>{ride.name}</h3><p>{attractionLabel(ride)}</p>
+                      {!completed && !["estimate", "outside-hours"].includes(queue.state) && <small className={`ride-queue ${queue.state}`}>{queue.label}</small>}
+                      {liveDistance ? <small className="distance-meta" aria-label={`Odległość od was: ${liveDistance}`}><Footprints size={13} weight="duotone" /> <span>OD WAS</span> · {liveDistance}</small>
+                        : step.walkingMinutes > 0 && <small className="distance-meta"><Footprints size={13} /> ~{step.walkingMinutes} min pieszo</small>}
+                    </span><CaretRight size={18} />
+                  </button>
+                  <div className="ride-actions"><button className="replace-button" type="button" aria-label={`Wymień atrakcję: ${ride.name}`} disabled={completed} title={completed ? "Najpierw cofnij zaliczenie" : "Wymień tę atrakcję"} onClick={() => setReplacementRequest({ dayIndex: selectedDay, stepId: step.id })}><ArrowClockwise size={19} weight="bold" /></button><button className="complete-button" type="button" aria-pressed={completed} aria-label={`${completed ? "Cofnij zaliczenie" : "Oznacz jako zaliczoną"}: ${ride.name}`} onClick={() => toggleCompleted(ride.id)}><CheckCircle size={23} weight={completed ? "fill" : "regular"} /></button></div>
+                </article>;
               }
-              return <article className="timeline-split" key={step.id}><span className="timeline-time">{formatPlanTime(step.startMin)}</span><div className="split-heading"><span className="route-number">{step.sequence}</span><div><em>PODZIAŁ GRUPY</em><h3>Dwie dobre trasy obok siebie</h3></div></div><div className="split-assignments">{step.assignments.map((assignment, index) => { const ride = ALL_ATTRACTIONS_BY_ID[assignment.attractionId]; const completed = completedIds.includes(ride.id); const liveDistance = distanceCopy(position, ride); return <div className={completed ? "completed" : ""} key={assignment.attractionId}><button className="split-detail" type="button" onClick={() => setSelectedId(ride.id)}><span>{step.sequence}{index === 0 ? "A" : "B"}</span><div><em>{assignment.label}</em><strong>{ride.name}</strong><small>{assignment.memberIds.map((id) => memberLabel(plan.profile.members.find((member) => member.id === id))).join(" · ")}</small>{liveDistance && <small className="distance-meta" aria-label={`Odległość od was: ${liveDistance}`}><Footprints size={13} weight="duotone" /> <span>OD WAS</span> · {liveDistance}</small>}</div><CaretRight size={17} /></button><div className="split-actions"><button className="split-replace" type="button" aria-label={`Wymień atrakcję: ${ride.name}`} title="Wymień tę atrakcję" onClick={() => setReplacementRequest({ dayIndex: selectedDay, stepId: step.id, assignmentIndex: index })}><ArrowClockwise size={18} weight="bold" /></button><button className="split-complete" type="button" aria-pressed={completed} aria-label={`${completed ? "Cofnij zaliczenie" : "Oznacz jako zaliczoną"}: ${ride.name}`} onClick={() => toggleCompleted(ride.id)}><CheckCircle size={21} weight={completed ? "fill" : "regular"} /></button></div></div>; })}</div><p className="reunion"><MapPin size={16} weight="fill" /><span><strong>{step.reunion.time}</strong> · {step.reunion.label}</span></p></article>;
+              return <article className="timeline-split" key={step.id}><span className="timeline-time">{formatPlanTime(step.startMin)}</span><div className="split-heading"><span className="route-number">{step.sequence}</span><div><em>PODZIAŁ GRUPY</em><h3>Dwie dobre trasy obok siebie</h3></div></div><div className="split-assignments">{step.assignments.map((assignment, index) => { const ride = ALL_ATTRACTIONS_BY_ID[assignment.attractionId]; const completed = completedIds.includes(ride.id); const liveDistance = distanceCopy(position, ride); return <div className={completed ? "completed" : ""} key={assignment.attractionId}><button className="split-detail" type="button" onClick={() => setSelectedId(ride.id)}><span>{step.sequence}{index === 0 ? "A" : "B"}</span><div><em>{assignment.label}</em><strong>{ride.name}</strong><small>{assignment.memberIds.map((id) => memberLabel(plan.profile.members.find((member) => member.id === id))).join(" · ")}</small>{liveDistance && <small className="distance-meta" aria-label={`Odległość od was: ${liveDistance}`}><Footprints size={13} weight="duotone" /> <span>OD WAS</span> · {liveDistance}</small>}</div><CaretRight size={17} /></button><div className="split-actions"><button className="split-replace" type="button" aria-label={`Wymień atrakcję: ${ride.name}`} disabled={completed} title={completed ? "Najpierw cofnij zaliczenie" : "Wymień tę atrakcję"} onClick={() => setReplacementRequest({ dayIndex: selectedDay, stepId: step.id, assignmentIndex: index })}><ArrowClockwise size={18} weight="bold" /></button><button className="split-complete" type="button" aria-pressed={completed} aria-label={`${completed ? "Cofnij zaliczenie" : "Oznacz jako zaliczoną"}: ${ride.name}`} onClick={() => toggleCompleted(ride.id)}><CheckCircle size={21} weight={completed ? "fill" : "regular"} /></button></div></div>; })}</div><p className="reunion"><MapPin size={16} weight="fill" /><span><strong>{step.reunion.time}</strong> · {step.reunion.label}</span></p></article>;
             })}
           </div>
         </section>
 
         <section className="export-section" aria-labelledby="export-title">
+          {isLocalDemo ? <>
+            <p className="eyebrow">PODGLĄD DOMOWY</p><h2 id="export-title">Plan na tym urządzeniu</h2>
+            <p>W tej wersji nie tworzymy publicznych linków ani szkiców wiadomości. Użyj przykładowego składu grupy. GPS w sieci lokalnej może być niedostępny.</p>
+            <div className="export-actions"><button type="button" onClick={() => setShowPdfPreview(true)}><Printer size={21} /> Przygotuj piękny PDF</button></div>
+          </> : <>
           <p className="eyebrow">ZABIERZ PLAN ZE SOBĄ</p><h2 id="export-title">Jeden plan dla całej grupy</h2><p>W krótkim linku nie ma imion ani bieżącej lokalizacji. Anonimowy plan z rolą, wiekiem i wzrostem jest przechowywany maksymalnie 90 dni, żeby dało się go otworzyć w komunikatorze. Stan „zaliczone” zostaje tylko na tym telefonie.</p>
           <div className="export-actions"><button type="button" onClick={share} disabled={shortLinkStatus === "loading"}><ShareNetwork size={21} weight="bold" /> {shortLinkStatus === "loading" ? "Tworzę link…" : "Udostępnij plan"}</button><button type="button" onClick={copy} disabled={shortLinkStatus === "loading"}><Copy size={21} weight="bold" /> {shortLinkStatus === "loading" ? "Tworzę link…" : "Kopiuj link"}</button><button type="button" onClick={() => setShowPdfPreview(true)}><Printer size={21} weight="bold" /> Przygotuj piękny PDF</button></div>
           {shortLinkStatus === "loading" && <p className="data-status" role="status"><span />Tworzę krótki, klikalny link do tego planu…</p>}
@@ -1611,13 +1700,14 @@ function PlanView({
             : showLocalFallback
               ? <input ref={shareUrlRef} className="share-url" readOnly value={compactPlanUrl} aria-label="Lokalny, długi link do planu" />
               : shortLinkStatus === "idle" && <p className="data-status"><span />Kliknij „Kopiuj link”, aby stworzyć krótki adres do komunikatora.</p>}
+          </>}
         </section>
         <footer className="app-footer">PogodaPark to niezależna, nieoficjalna aplikacja. Plan jest pomocą, nie regulaminem. Ograniczenia przy wejściu, pomiar i polecenia obsługi Energylandii zawsze mają pierwszeństwo. Źródła: oficjalne strony atrakcji i pokazów oraz OpenStreetMap. <a href="https://queue-times.com/" target="_blank" rel="noreferrer">Powered by Queue-Times.com</a>.<AppInfoLinks /></footer>
         {notice && <div className="toast" role="status">{notice}</div>}
       </main>
       {showPdfPreview && <PdfPreview plan={plan} planUrl={planUrl} onClose={() => setShowPdfPreview(false)} />}
       {selectedAttraction && <DetailSheet attraction={selectedAttraction} sequence={selectedAssignment.sequence} memberIds={selectedAssignment.memberIds} members={plan.profile.members} onClose={closeDetail} />}
-      {replacementRequest && <ReplacementSheet plan={plan} request={replacementRequest} queueById={queueById} rejectedIds={rejectedIds} parkCalendar={parkCalendar} onReplace={handleReplace} onClose={closeReplacement} />}
+      {replacementRequest && <ReplacementSheet plan={plan} request={replacementRequest} queueById={queueById} queueSnapshotAt={replacementSnapshotAt} rejectedIds={rejectedIds} parkCalendar={parkCalendar} onReplace={handleReplace} onClose={closeReplacement} />}
     </>
   );
 }
@@ -1636,6 +1726,8 @@ export function App() {
   const [step, setStep] = useState(0);
   const [profile, setProfile] = useState(() => normalizeDraftProfile(readStored(DRAFT_KEY, DEFAULT_PROFILE), DEFAULT_PROFILE));
   const [plan, setPlan] = useState(legacySharedPlan);
+  const currentPlanRef = useRef(plan);
+  useLayoutEffect(() => { currentPlanRef.current = screen === "plan" ? plan : null; }, [plan, screen]);
   const [shortPlanLoadStatus, setShortPlanLoadStatus] = useState(() => shortHashPresent ? (shortPlanToken ? "loading" : "error") : "idle");
   const [shortPlanLoadError, setShortPlanLoadError] = useState(() => shortHashPresent && !shortPlanToken ? "Ten krótki link wygląda na niepełny." : "");
   const [shortPlanLoadAttempt, setShortPlanLoadAttempt] = useState(0);
@@ -1993,12 +2085,13 @@ export function App() {
       {
         attractions: availableAttractions,
         queueById: queueMapFor(queueData),
+        weather: weatherStatus === "ready" ? weatherRef.current : null,
         parkCalendar,
         ...(currentPosition ? { currentPosition } : {}),
       },
     );
     return overlayShowsOnPlan(basePlan, scheduleData, { parkCalendar });
-  }, [parkCalendar, queueMapFor]);
+  }, [parkCalendar, queueMapFor, weatherStatus]);
 
   const generate = useCallback(() => {
     setGenerationError("");
@@ -2026,7 +2119,7 @@ export function App() {
   }, [buildPlanForProfile, parkCalendar, profile, queues]);
 
   const prepareFreshPlan = ({ dayCount = 1, startDate = null } = {}, backScreen = "entry") => {
-    const freshProfile = normalizeDraftProfile({ ...DEFAULT_PROFILE, dayCount, visitStartDate: startDate || DEFAULT_PROFILE.visitStartDate }, DEFAULT_PROFILE);
+    const freshProfile = normalizeDraftProfile({ ...DEFAULT_PROFILE, dayCount, visitStartDate: startDate || warsawDateKey() }, DEFAULT_PROFILE);
     setGenerationError("");
     setProfile(freshProfile);
     setStep(0);
@@ -2041,10 +2134,15 @@ export function App() {
     window.scrollTo({ top: 0, behavior: "auto" });
   };
 
-  const reanalyze = async (currentPosition, excludedIds = []) => {
+  const reanalyze = async (currentPosition, excludedIds = [], completedIds = []) => {
     if (!plan) return { status: "missing" };
     const latestQueues = await refreshQueues();
     const effectiveQueues = latestQueues || queues;
+    if (plan !== currentPlanRef.current || keepStartedPlan(completedIds) || keepStartedPlan(readStored(completedNamespaceFor(plan), []))) return {
+      status: latestQueues ? "updated" : "retained",
+      freshness: latestQueues?.freshness || "unknown",
+      preserved: true,
+    };
     const nextPlan = buildPlanForProfile(plan.profile, effectiveQueues, showScheduleRef.current, {
       currentPosition,
       excludedIds,
@@ -2060,40 +2158,25 @@ export function App() {
     };
   };
 
-  const refreshShowsAndReanalyze = useCallback(async (excludedIds = []) => {
-    const latestShows = await refreshShows();
-    if (!plan) return latestShows;
-    const nextPlan = buildPlanForProfile(plan.profile, queues, latestShows || showScheduleRef.current, {
-      excludedIds,
-    });
-    if (countPlanAttractions(nextPlan) === 0) return latestShows;
+  const applyShowLayer = useCallback((data, includeShows) => {
+    if (!plan || plan !== currentPlanRef.current) return;
+    const nextPlan = updateShowLayer(plan, data, { includeShows, parkCalendar });
+    if (nextPlan === plan) return;
     setPlan(nextPlan);
     writeStored(PLAN_KEY, nextPlan);
     window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
-    return latestShows;
-  }, [buildPlanForProfile, plan, queues, refreshShows]);
+  }, [plan, parkCalendar]);
+  const refreshShowsAndReanalyze = async () => {
+    const latest = await refreshShows();
+    if (plan?.profile.entertainment?.includeShows) applyShowLayer(latest ?? showScheduleRef.current);
+  };
+  const toggleShowsInPlan = (includeShows) => applyShowLayer(showScheduleRef.current, includeShows);
 
-  const toggleShowsInPlan = useCallback((includeShows, excludedIds = []) => {
-    const sourceProfile = plan?.profile || profile;
-    const nextProfile = normalizeDraftProfile({
-      ...sourceProfile,
-      entertainment: { ...(sourceProfile.entertainment || {}), includeShows },
-    }, DEFAULT_PROFILE);
-    setProfile(nextProfile);
-    if (!plan) return;
-    const nextPlan = buildPlanForProfile(nextProfile, queues, showScheduleRef.current, {
-      excludedIds,
-    });
-    if (countPlanAttractions(nextPlan) === 0) return;
-    setPlan(nextPlan);
-    writeStored(PLAN_KEY, nextPlan);
-    window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
-  }, [buildPlanForProfile, plan, profile, queues]);
-
-  const replaceAttraction = useCallback((request, replacementId, queueById) => {
+  const replaceAttraction = useCallback((request, replacementId, queueById, queueSnapshotAt) => {
     if (!plan) return null;
     const nextPlan = replacePlannedAttraction(plan, request, replacementId, {
       queueById,
+      queueSnapshotAt,
       parkCalendar,
     });
     setPlan(nextPlan);
@@ -2132,7 +2215,7 @@ export function App() {
 
   if (screen === "welcome") return <Welcome onStart={beginOnboarding} onBack={() => setScreen(welcomeBackScreen)} backLabel={welcomeBackScreen === "weather" ? "Wróć do pogody" : "Wróć do początku"} onResume={storedPlan ? () => { setPlan(storedPlan); setScreen("plan"); } : null} />;
 
-  if (screen === "onboarding") return <Onboarding profile={profile} setProfile={setProfile} step={step} setStep={setStep} onGenerate={generate} queueStatus={queueStatus} queueUpdatedAt={queues?.updatedAt ?? null} queueFreshnessState={queues?.freshness ?? "unknown"} onRefreshQueues={() => refreshQueues()} generationError={generationError} weatherAssessment={weatherAssessment} parkCalendar={parkCalendar} parkCalendarStatus={parkCalendarStatus} />;
+  if (screen === "onboarding") return <Onboarding profile={profile} setProfile={setProfile} step={step} setStep={setStep} onGenerate={generate} queueStatus={queueStatus} queueUpdatedAt={queues?.updatedAt ?? null} queueFreshnessState={queues?.freshness ?? "unknown"} onRefreshQueues={() => refreshQueues()} generationError={generationError} weatherAssessment={weatherStatus === "ready" ? weatherAssessment : null} parkCalendar={parkCalendar} parkCalendarStatus={parkCalendarStatus} />;
   if (!plan) return null;
   return <PlanView plan={plan} initialShortPlanUrl={shortHashPresent && !shortLinkDismissed ? createShortPlanUrl(shortPlanToken) : ""} onReanalyze={reanalyze} onReplaceAttraction={replaceAttraction} weatherAssessment={weatherAssessment} weatherStatus={weatherStatus} onRefreshWeather={refreshWeather} parkCalendar={parkCalendar} parkCalendarStatus={parkCalendarStatus} queues={queues} queueStatus={queueStatus} showSchedule={effectiveShowSchedule} showStatus={showStatus} onRefreshShows={refreshShowsAndReanalyze} onToggleShows={toggleShowsInPlan} onEdit={() => { setGenerationError(""); setProfile(normalizeDraftProfile(plan.profile, DEFAULT_PROFILE)); setStep(0); setScreen("onboarding"); }} />;
 }

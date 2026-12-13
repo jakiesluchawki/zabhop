@@ -11,6 +11,7 @@ final class AppStoreUITests: XCTestCase {
 
     override func tearDownWithError() throws {
         if let run = testRun, run.totalFailureCount > 0 {
+            if app.state == .runningForeground { capture("FAILED_SCREEN") }
             dumpHierarchy("FAILED_STEP")
         }
     }
@@ -40,7 +41,12 @@ final class AppStoreUITests: XCTestCase {
         XCTAssertTrue(element.waitForExistence(timeout: 20), "Expected public UI control", file: file, line: line)
         for _ in 0..<16 {
             let frame = element.frame
-            if element.isHittable && frame.midY > 60 && frame.midY < app.frame.height - 45 { return }
+            if element.isHittable && frame.minY >= 0 && frame.maxY <= app.frame.height {
+                // WKWebView keeps decelerating after the drag returns. A tap
+                // while it moves stops the scroll instead of opening the sheet.
+                if abs(element.frame.midY - frame.midY) < 1 { return }
+                continue
+            }
             // Drag actual page content, outside the live map. The narrow outer
             // margin can fail to scroll WKWebView; the map itself consumes pans.
             let downward = frame.midY < 60
@@ -63,7 +69,7 @@ final class AppStoreUITests: XCTestCase {
             let endY = downward ? upper - inset : lower + inset
             let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: startY / height))
             let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: endY / height))
-            start.press(forDuration: 0.05, thenDragTo: end)
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0.22)
         }
         XCTAssertTrue(element.isHittable, "Control must be reachable without horizontal scrolling", file: file, line: line)
     }
@@ -111,6 +117,20 @@ final class AppStoreUITests: XCTestCase {
         dumpHierarchy("ENTRY_HIERARCHY")
     }
 
+    func test02EmptyLaunchRecoversAndRelaunches() throws {
+        app.launchArguments = ["-PogodaParkEmptyLaunch"]
+        app.launch()
+        XCTAssertTrue(app.descendants(matching: .any)["PogodaParkRetriedEmptyLaunch"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(button(containing: "Najpierw sprawdź pogodę").waitForExistence(timeout: 20))
+        XCTAssertTrue(button(containing: "Decyzja podjęta — ułóż plan").exists)
+        app.launchArguments = []
+        for _ in 0..<2 {
+            app.terminate()
+            app.launch()
+            XCTAssertTrue(button(containing: "Decyzja podjęta — ułóż plan").waitForExistence(timeout: 20))
+        }
+    }
+
     func test05WeatherDecisionAndSourceTransparency() throws {
         app.launch()
         tap(button(containing: "Najpierw sprawdź pogodę"))
@@ -141,6 +161,118 @@ final class AppStoreUITests: XCTestCase {
         tap(app.buttons["Drukuj / zapisz"])
         XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 30), "Actual PDF must reach the native share sheet")
         capture("13-native-pdf-share-sheet")
+    }
+
+    func test08FamilyVisitPreservesProgressAndOffersNextStop() throws {
+        app.launch()
+        tap(button(containing: "Decyzja podjęta — ułóż plan"))
+        tap(app.buttons["Zaczynamy"])
+        expectHeading("Na ile dni przyjeżdżacie?")
+        // WebKit exposes aria-pressed buttons as switches.
+        let openDates = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Zaplanuj dzień "))
+        guard openDates.firstMatch.waitForExistence(timeout: 25) else {
+            capture("CALENDAR_UNAVAILABLE")
+            dumpHierarchy("CALENDAR_UNAVAILABLE")
+            throw XCTSkip("Live official calendar currently provides no confirmed date; unknown/closed scenarios are covered by deterministic logic tests")
+        }
+        // A future confirmed date cannot accidentally consume today's queues.
+        tap(openDates.element(boundBy: min(1, openDates.count - 1)))
+        capture("22-confirmed-visit-date")
+        tap(app.buttons["Dalej"])
+        setPartyCount("Dorośli", to: 2)
+        setPartyCount("Dzieci i nastolatki", to: 2)
+        tap(app.buttons["Dalej"])
+        expectHeading("Wiek i wzrost każdej osoby")
+        XCTAssertEqual(app.otherElements["Dziecko 1: przedział wzrostu"].value as? String, "120–129 cm")
+        capture("23-family-ranges")
+        tap(app.buttons["Dalej"])
+        tap(button(containing: "Po trochu"))
+        tap(app.buttons["Dalej"])
+        tap(button(containing: "Nie — zawsze razem"))
+        tap(app.buttons["Dalej"])
+        tap(button(containing: "Szybko, około 30 minut"))
+        tap(app.buttons["Dalej"])
+        capture("24-family-review")
+        tap(app.buttons["Ułóż plan"])
+        expectHeading("Wasza Energylandia")
+        // Make a rerun on this dedicated simulator deterministic without
+        // clearing app storage or erasing an unrelated visit.
+        let existing = app.buttons["Cofnij ostatnie zaliczenie"]
+        if existing.exists { tap(existing) }
+        capture("25-family-plan")
+        tap(app.otherElements["Opis i prowadzenie"])
+        XCTAssertTrue(app.links.matching(NSPredicate(format: "label CONTAINS %@", "Apple Maps")).firstMatch.isHittable)
+        XCTAssertTrue(app.links.matching(NSPredicate(format: "label CONTAINS %@", "Google Maps")).firstMatch.isHittable)
+        capture("26-next-attraction-detail")
+        tap(app.buttons["Zamknij"])
+        tap(app.buttons["Następny punkt"])
+        capture("27-map-next-stop")
+        tap(app.buttons["Cała trasa"])
+        capture("28-map-route")
+
+        let rideLabels = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Oznacz jako zaliczoną:")).allElementsBoundByIndex.map(\.label)
+        XCTAssertFalse(rideLabels.isEmpty)
+        tap(app.buttons["Zaliczone — dalej"])
+        XCTAssertTrue(button(containing: "Cofnij zaliczenie:").exists)
+        tap(app.buttons["Odśwież kolejki"])
+        XCTAssertTrue(app.buttons["Odśwież kolejki"].waitForExistence(timeout: 30))
+        tap(control("Dodaj"))
+        tap(control("Odśwież terminarz"))
+        XCTAssertTrue(control("Odśwież terminarz").waitForExistence(timeout: 30))
+        tap(control("W trasie"))
+        XCTAssertTrue(button(containing: "Cofnij zaliczenie:").exists)
+        let refreshedLabels = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "Oznacz jako zaliczoną:", "Cofnij zaliczenie:")).allElementsBoundByIndex.map { $0.label.components(separatedBy: ": ").last! }.sorted()
+        XCTAssertEqual(refreshedLabels, rideLabels.map { $0.components(separatedBy: ": ").last! }.sorted(), "Refreshing a started visit must preserve every attraction")
+        capture("29-progress-preserved")
+        tap(app.buttons["Wymień następny punkt"])
+        XCTAssertTrue(app.buttons["Zamknij"].waitForExistence(timeout: 5), "Replacement sheet must open on the first tap")
+        capture("30-next-stop-replacement")
+        if app.buttons["Wybierz"].firstMatch.exists { tap(app.buttons["Wybierz"].firstMatch) }
+        else { XCTAssertTrue(app.staticTexts["Nie ma teraz uczciwego zamiennika blisko trasy."].exists); tap(app.buttons["Zamknij"]) }
+        app.terminate()
+        app.launch()
+        tap(app.buttons["Wróć do zapisanego planu"])
+        XCTAssertTrue(button(containing: "Cofnij zaliczenie:").exists)
+        capture("31-saved-visit")
+    }
+
+    func test18OfflinePlanLinkFromColdAndWarmScene() throws {
+        guard #available(iOS 16.4, *) else { throw XCTSkip("Opening links needs iOS 16.4") }
+        // Anonymous self-contained v2 fixture; no token or remote storage.
+        let payload = "eyJ2IjoyLCJwIjpbMjAyNjA3MTQsNjAwLDc4MCwibiIsIm4iLCJtIiw0LCJvIiw0NSwibiIsNjkwLDAsW1swLDE4LDE3MF1dXSwidCI6WzI5OTUxOTk3LDBdLCJkIjpbW1siciIsInphZHJhIiw2MDAsNjM2LDAsLTFdLFsiciIsInNwZWVkIiw2MzYsNjgzLDEwLC0xXSxbImYiLDY4Myw3NzMsNzgwLFsiaHlwZXJpb24iLCJtYXlhbiIsInNwYWNlLWJvb3N0ZXIiXV1dXX0"
+        let link = try XCTUnwrap(URL(string: "pogodapark://open/#plan=" + payload))
+        app.terminate()
+        app.open(link)
+        expectHeading("Wasza Energylandia")
+        expectHeading("Plan z minionej wizyty")
+        tap(app.buttons["Zmień"])
+        expectHeading("Na ile dni przyjeżdżacie?")
+        app.open(link)
+        expectHeading("Wasza Energylandia")
+        expectHeading("Plan z minionej wizyty")
+    }
+
+    func test19ReopenSameDayOfTwoDayPlan() throws {
+        guard #available(iOS 16.4, *) else { throw XCTSkip("Opening links needs iOS 16.4") }
+        // Fixed anonymous two-day fixture, independent of the live calendar.
+        let payload = "eyJ2IjoyLCJwIjpbMjAyNjA3MTUsNjAwLDc4MCwibiIsIm4iLCJtIiw0LCJvIiw0NSwibiIsNjkwLDAsW1swLDE4LDE3MF1dXSwidCI6WzI5NzMzNzgwLDBdLCJkIjpbW1siciIsImhvbmV5LWhhcmJvdXIiLDYwMCw2MzUsMCwtMV0sWyJyIiwiY2hvY28tY2hpcC1jcmVlayIsNjM1LDY3NCwyLC0xXSxbInIiLCJ6YWRyYSIsNjc0LDcxNCw0LC0xXSxbImYiLDcxNCw3ODAsMCxbImFieXNzdXMiLCJsaWdodC1leHBsb3JlcnMiLCJjcmF6eS1iYXJuIl1dXSxbWyJyIiwiYm9vbWVyYW5nIiw2MDAsNjM1LDAsLTFdLFsiciIsInNwZWVkIiw2MzUsNjc3LDUsLTFdLFsiciIsImh5cGVyaW9uIiw2NzcsNzE4LDUsLTFdLFsiZiIsNzE4LDc4MCwwLFsibWF5YW4iLCJzcGFjZS1ib29zdGVyIiwidHN1bmFtaS1kcm9wIl1dXV19"
+        let link = try XCTUnwrap(URL(string: "pogodapark://open/#plan=" + payload))
+        app.open(link)
+        expectHeading("Wasza Energylandia")
+        tap(button(containing: "Dzień 2"))
+        let undo = button(containing: "Cofnij zaliczenie: Boomerang")
+        XCTAssertTrue(button(containing: "zaliczoną: Boomerang").waitForExistence(timeout: 3) || undo.exists,
+                      "The day selector must take effect before marking a ride complete")
+        if undo.exists { tap(app.buttons["Cofnij ostatnie zaliczenie"]) }
+        tap(app.buttons["Zaliczone — dalej"])
+        XCTAssertTrue(undo.exists)
+        app.terminate()
+        app.open(link)
+        expectHeading("Wasza Energylandia")
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), "Both day and progress must survive")
+        capture("32-second-day-after-relaunch")
+        tap(app.buttons["Cofnij ostatnie zaliczenie"])
+        XCTAssertTrue(button(containing: "Oznacz jako zaliczoną: Boomerang").exists)
     }
 
     func test20SavedPlanNativeSharing() throws {

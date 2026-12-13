@@ -2,6 +2,12 @@
 
 Prepared 2026-09-04 and updated 2026-09-06 for the iOS app in `apps/planer-energylandia`. This is a source audit and submission checklist, not evidence of App Review approval.
 
+## Update candidate — 2026-12-13
+
+- Version **1.1**, app **6808553115**. The Polish listing, release notes, review instructions and no-IDFA declaration were read back from the new App Store Connect draft. Automatic release after review follows the previous version. This is not an approval or a release receipt.
+- The app still bundles its planner, map assets and local snapshots. A second on-device store keeps the current visit checkpoint across termination; no account, analytics, new remote profile or extra permission is required. Native HTTP and cookie interception stay disabled. Anonymous short-link storage is unchanged.
+- Before submission check repeated launches, restoration of an existing plan and its selected day, offline links, the PDF sheet, current public help/privacy pages, both sets of real device-size screenshots and the exact signed build. Preserve the 1.0 store assets. Keep reports, test fixtures and receipts outside the public site.
+
 ## Final submission — 2026-09-06, 08:31 UTC
 
 - **Submitted to Apple; verified state `WAITING_FOR_REVIEW`.** Version **1.0**, build **20260906072000**, app **6808553115**, build ID `d42e1b8e-bace-49b8-a534-fb163a8ca2dd`, review submission `3d613da3-1e84-4efc-a6b7-335963146d22`.

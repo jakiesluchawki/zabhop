@@ -147,6 +147,17 @@ test("trzy oficjalnie zamknięte dni dostają jasny werdykt zamiast fałszywego 
   assert.match(result.headline, /zamknięty/);
 });
 
+test("nocny nowcast pozostaje ostrzeżeniem na teraz, nie werdyktem na południe", () => {
+  const now = new Date("2026-07-13T01:00:00Z");
+  const today = "2026-07-13";
+  const weather = { today, days: { [today]: dryHours(today) }, numericSourceCount: 3, icm: {},
+    antistorm: { m: "Wadowice", p_o: 34, t_o: 20, a_o: 1, p_b: 0, t_b: 255, a_b: 0, s: 0, updatedAt: now.toISOString() } };
+  const result = assessThreeDayWeather(weather, { now });
+  assert.equal(result.rainAlert.state, RAIN_ALERT_STATE.LEAVE_NOW);
+  assert.equal(result.days[0].recommendation.score,
+    assessThreeDayWeather({ ...weather, antistorm: null }, { now }).days[0].recommendation.score);
+});
+
 test("pełna ocena oddziela alarm Antistorm od prognozy dnia i wybiera bezpieczniejszy ciąg", () => {
   const now = new Date("2026-07-13T08:30:00.000Z");
   const weather = {

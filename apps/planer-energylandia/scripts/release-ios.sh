@@ -31,6 +31,7 @@ xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
 APP="$ARCHIVE/Products/Applications/App.app"
 [ "$(/usr/libexec/PlistBuddy -c 'Print:CFBundleIdentifier' "$APP/Info.plist")" = "$BUNDLE_ID" ]
 [ "$(/usr/libexec/PlistBuddy -c 'Print:CFBundleVersion' "$APP/Info.plist")" = "$BUILD_NUMBER" ]
+[ "$(/usr/libexec/PlistBuddy -c 'Print:CFBundleShortVersionString' "$APP/Info.plist")" = "${POGODAPARK_MARKETING_VERSION:-1.1}" ]
 codesign --verify --deep --strict "$APP"
 plutil -create xml1 "$OPTIONS"
 plutil -insert method -string app-store-connect "$OPTIONS"

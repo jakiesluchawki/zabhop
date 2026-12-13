@@ -3,587 +3,477 @@
   "source": {
     "label": "Oficjalne strony pokazów Energylandii",
     "url": "https://energylandia.pl/show/",
-    "checkedAt": "2026-09-05T23:05:27.001Z",
+    "checkedAt": "2026-12-13T10:15:32.279Z",
     "timezone": "Europe/Warsaw",
     "status": "fresh",
-    "indexCount": 14,
-    "refreshedCount": 14,
+    "indexCount": 12,
+    "refreshedCount": 12,
     "retainedStaleCount": 0,
     "scheduleRange": {
-      "from": "2026-09-06",
-      "to": "2026-09-19"
+      "from": "2026-12-13",
+      "to": "2026-12-26"
     },
     "note": "Godziny mogą zmienić się operacyjnie; przed pokazem sprawdź również tablice na miejscu."
   },
   "shows": [
     {
-      "id": "energylandia-express",
-      "title": "Energylandia Express",
-      "url": "https://energylandia.pl/show/energylandia-express/",
-      "description": "To pełen energii pokaz, który zabierze Was w podróż dookoła świata. Nasza obsługa pociągu wraz z konduktorem na czele zabiorą Was w niezwykłą podróż pełną emocji i niespodzianek. Wsiądź do naszego ekspresu i odkryj świat pełen barw, magii i niezapomnianych wrażeń.",
+      "id": "elfastycznie",
+      "title": "Elfastycznie!",
+      "url": "https://energylandia.pl/show/elfastycznie/",
+      "description": "Elf René zaprasza na wyjątkowy pokaz pełen magii, iluzji i dobrego humoru. Wspólna zabawa i niezwykłe sztuczki wprowadzą wszystkich w radosny, świąteczny nastrój. 📅 Kiedy? 12:30, 14:00, 15:00, 16:00, 17:00 📍 Gdzie? 238. Town Hall Theatre",
+      "durationMinutes": 15,
+      "durationLabel": "15 min",
+      "venue": "Town Hall Theatre",
+      "mapUrl": "https://energylandia.pl/mapa-parku/?location=238",
+      "imageUrl": "https://energylandia.pl/wp-content/uploads/2024/06/show-elfastycznie-900x600-1.jpg",
+      "officialModifiedAt": "2026-11-26T15:38:08.000Z",
+      "schedule": [
+        {
+          "date": "2026-12-13",
+          "label": "Dziś , 13 grudnia",
+          "times": [
+            "12:30",
+            "14:00",
+            "15:00",
+            "16:00",
+            "17:00"
+          ]
+        },
+        {
+          "date": "2026-12-19",
+          "label": "sobota , 19 grudnia",
+          "times": [
+            "12:30",
+            "14:00",
+            "15:00",
+            "16:00",
+            "17:00"
+          ]
+        },
+        {
+          "date": "2026-12-20",
+          "label": "niedziela , 20 grudnia",
+          "times": [
+            "12:30",
+            "14:00",
+            "15:00",
+            "16:00",
+            "17:00"
+          ]
+        },
+        {
+          "date": "2026-12-26",
+          "label": "sobota , 26 grudnia",
+          "times": [
+            "12:30",
+            "14:00",
+            "15:00",
+            "16:00",
+            "17:00"
+          ]
+        }
+      ],
+      "completeForScheduling": true,
+      "checkedAt": "2026-12-13T10:15:32.279Z",
+      "stale": false
+    },
+    {
+      "id": "fabryka-elfow",
+      "title": "Fabryka Elfów",
+      "url": "https://energylandia.pl/show/fabryka-elfow/",
+      "description": "Wkrocz do magicznego świata Fabryki Elfów, gdzie już trwają gorączkowe przygotowania do najpiękniejszych świąt w roku – Bożego Narodzenia! Czy w tym roku elfom uda się sprawnie przygotować wszystkie prezenty i zdążyć na czas? A może i tym razem magiczna fabryka zaskoczy nas czymś zupełnie nieoczekiwanym? Pssst… Nie zdradzimy Wam wszystkiego, ale jedno jest pewne – niespodzianki będą, jak co roku. Przed nami mnóstwo świątecznej magii, radości i elfich przygód, których nie można przegapić! 📅 Kiedy? 12:30, 14:30, 15:15 📍 Gdzie? 50. Teatr Egypt",
       "durationMinutes": 15,
       "durationLabel": "15 min",
       "venue": "Teatr Egypt",
       "mapUrl": "https://energylandia.pl/mapa-parku/?location=50",
-      "imageUrl": "https://energylandia.pl/wp-content/uploads/2026/04/el_express.jpg",
-      "officialModifiedAt": "2026-08-27T12:37:42.000Z",
+      "imageUrl": "https://energylandia.pl/wp-content/uploads/2024/06/show-fabryka-elfow-900x600-1.jpg",
+      "officialModifiedAt": "2026-11-26T15:42:08.000Z",
       "schedule": [
         {
-          "date": "2026-09-06",
-          "label": "Dziś , 6 września",
+          "date": "2026-12-13",
+          "label": "Dziś , 13 grudnia",
           "times": [
-            "12:00",
-            "14:00",
-            "16:00"
-          ]
-        },
-        {
-          "date": "2026-09-07",
-          "label": "Jutro , 7 września",
-          "times": [
-            "12:00",
-            "14:00",
-            "16:00"
-          ]
-        },
-        {
-          "date": "2026-09-08",
-          "label": "wtorek , 8 września",
-          "times": [
-            "12:00",
-            "14:00",
-            "16:00"
-          ]
-        },
-        {
-          "date": "2026-09-09",
-          "label": "środa , 9 września",
-          "times": [
-            "12:00",
-            "14:00",
-            "16:00"
-          ]
-        }
-      ],
-      "completeForScheduling": true,
-      "checkedAt": "2026-09-05T23:05:27.001Z",
-      "stale": false
-    },
-    {
-      "id": "extreme-energylandia-the-adrenaline-show",
-      "title": "Extreme Energylandia: The Adrenaline Show",
-      "url": "https://energylandia.pl/show/extreme-energylandia-the-adrenaline-show/",
-      "description": "Extreme Energylandia: The Adrenaline Show to zwarty, dynamiczny pokaz, w którym nasi kaskaderzy zaprezentują topowe umiejętności oraz triki. Będzie to spektakl na najwyższym, światowym poziomie! Zapnijcie pasy!",
-      "durationMinutes": 20,
-      "durationLabel": "20 min",
-      "venue": "Extreme Energylandia",
-      "mapUrl": "https://energylandia.pl/mapa-parku/?location=101",
-      "imageUrl": "https://energylandia.pl/wp-content/uploads/2024/05/extreme_the-adrenaline.jpg",
-      "officialModifiedAt": "2026-08-29T15:56:38.000Z",
-      "schedule": [
-        {
-          "date": "2026-09-06",
-          "label": "Dziś , 6 września",
-          "times": [
-            "15:30"
-          ]
-        },
-        {
-          "date": "2026-09-12",
-          "label": "sobota , 12 września",
-          "times": [
-            "15:30"
-          ]
-        },
-        {
-          "date": "2026-09-13",
-          "label": "niedziela , 13 września",
-          "times": [
-            "15:30"
-          ]
-        },
-        {
-          "date": "2026-09-19",
-          "label": "sobota , 19 września",
-          "times": [
-            "15:30"
-          ]
-        }
-      ],
-      "completeForScheduling": true,
-      "checkedAt": "2026-09-05T23:05:27.001Z",
-      "stale": false
-    },
-    {
-      "id": "extreme-energylandia-the-challenge-show",
-      "title": "Extreme Energylandia: The Challenge Show",
-      "url": "https://energylandia.pl/show/extreme-energylandia-the-challenge-show/",
-      "description": "Widowiskowy pokaz kaskaderski z udziałem Can-Am Maverick R, w którym każdy poziom to nowe, coraz trudniejsze wyzwanie. Szybka jazda, precyzyjne manewry i efektowne akcje sprawiają, że adrenalina rośnie z minuty na minutę. Kolejne challenge podnoszą poprzeczkę, a wszystko dzieje się na oczach widzów. Jedno jest pewne – tu emocje wchodzą na najwyższy poziom!",
-      "durationMinutes": 20,
-      "durationLabel": "20 min",
-      "venue": "Extreme Energylandia",
-      "mapUrl": "https://energylandia.pl/mapa-parku/?location=101",
-      "imageUrl": "https://energylandia.pl/wp-content/uploads/2026/04/extreme_the-challenge.jpg",
-      "officialModifiedAt": "2026-08-27T13:03:32.000Z",
-      "schedule": [
-        {
-          "date": "2026-09-06",
-          "label": "Dziś , 6 września",
-          "times": [
-            "14:00"
-          ]
-        },
-        {
-          "date": "2026-09-12",
-          "label": "sobota , 12 września",
-          "times": [
-            "14:00"
-          ]
-        },
-        {
-          "date": "2026-09-13",
-          "label": "niedziela , 13 września",
-          "times": [
-            "14:00"
-          ]
-        },
-        {
-          "date": "2026-09-19",
-          "label": "sobota , 19 września",
-          "times": [
-            "14:00"
-          ]
-        }
-      ],
-      "completeForScheduling": true,
-      "checkedAt": "2026-09-05T23:05:27.001Z",
-      "stale": false
-    },
-    {
-      "id": "energylandia-extreme-show-2",
-      "title": "Extreme Energylandia: The Game Show",
-      "url": "https://energylandia.pl/show/energylandia-extreme-show-2/",
-      "description": "Wyjątkowy pokaz w wykonaniu Extreme Energylandia Team. Podczas pokazu Extreme Energylandia: The Game Show nasi kaskaderzy oraz artyści wcielą się w rolę graczy biorących udział w najróżniejszych misjach. W trakcie pokazu nie zabraknie akrobacji, ognia, efektów pirotechnicznych oraz… śmiechu!",
-      "durationMinutes": 20,
-      "durationLabel": "20 min",
-      "venue": "Extreme Energylandia",
-      "mapUrl": "https://energylandia.pl/mapa-parku/?location=101",
-      "imageUrl": "https://energylandia.pl/wp-content/uploads/2020/01/extreme_the-game.jpg",
-      "officialModifiedAt": "2026-08-29T15:55:49.000Z",
-      "schedule": [
-        {
-          "date": "2026-09-06",
-          "label": "Dziś , 6 września",
-          "times": [
-            "17:00"
-          ]
-        },
-        {
-          "date": "2026-09-12",
-          "label": "sobota , 12 września",
-          "times": [
-            "17:00"
-          ]
-        },
-        {
-          "date": "2026-09-13",
-          "label": "niedziela , 13 września",
-          "times": [
-            "17:00"
-          ]
-        },
-        {
-          "date": "2026-09-19",
-          "label": "sobota , 19 września",
-          "times": [
-            "17:00"
-          ]
-        }
-      ],
-      "completeForScheduling": true,
-      "checkedAt": "2026-09-05T23:05:27.001Z",
-      "stale": false
-    },
-    {
-      "id": "fire-show",
-      "title": "Fire Show",
-      "url": "https://energylandia.pl/show/fire-show/",
-      "description": "Pokaz rozbudzi wasze zmysły w niebezpiecznej grze z ogniem. Niesamowity pokaz, który oczaruje najbardziej wymagających gości w wykonaniu doświadczonych Artystów ogniowych.",
-      "durationMinutes": 15,
-      "durationLabel": "15 min",
-      "venue": "Amfiteatr Egypt",
-      "mapUrl": "https://energylandia.pl/mapa-parku/?location=51",
-      "imageUrl": "https://energylandia.pl/wp-content/uploads/2020/01/fire_show.jpg",
-      "officialModifiedAt": "2026-08-27T12:35:54.000Z",
-      "schedule": [
-        {
-          "date": "2026-09-06",
-          "label": "Dziś , 6 września",
-          "times": [
-            "17:45"
-          ]
-        },
-        {
-          "date": "2026-09-07",
-          "label": "Jutro , 7 września",
-          "times": [
-            "17:45"
-          ]
-        },
-        {
-          "date": "2026-09-08",
-          "label": "wtorek , 8 września",
-          "times": [
-            "17:45"
-          ]
-        },
-        {
-          "date": "2026-09-09",
-          "label": "środa , 9 września",
-          "times": [
-            "17:45"
-          ]
-        }
-      ],
-      "completeForScheduling": true,
-      "checkedAt": "2026-09-05T23:05:27.001Z",
-      "stale": false
-    },
-    {
-      "id": "funny-in-sweet-valley-show",
-      "title": "Funny In Sweet Valley Show",
-      "url": "https://energylandia.pl/show/funny-in-sweet-valley-show/",
-      "description": "Zabawny show dla małych i dużych prowadzony przez charyzmatycznego bohatera. Ogromna dawka śmiechu, i kontakt z publicznością sprawiają, że każdy daje się wciągnąć w tę zwariowaną zabawę. Jedno jest pewne, na pewno będziesz się śmiać!",
-      "durationMinutes": 15,
-      "durationLabel": "15 min",
-      "venue": "Town Hall Theatre",
-      "mapUrl": "https://energylandia.pl/mapa-parku/?location=238",
-      "imageUrl": "https://energylandia.pl/wp-content/uploads/2026/04/funny_in_sv.jpg",
-      "officialModifiedAt": "2026-08-27T13:01:45.000Z",
-      "schedule": [
-        {
-          "date": "2026-09-06",
-          "label": "Dziś , 6 września",
-          "times": [
-            "12:00",
-            "13:30",
+            "12:30",
             "14:30",
-            "17:00"
+            "15:15"
           ]
         },
         {
-          "date": "2026-09-12",
-          "label": "sobota , 12 września",
+          "date": "2026-12-19",
+          "label": "sobota , 19 grudnia",
           "times": [
-            "12:00",
-            "13:30",
+            "12:30",
             "14:30",
-            "17:00"
+            "15:15"
           ]
         },
         {
-          "date": "2026-09-13",
-          "label": "niedziela , 13 września",
+          "date": "2026-12-20",
+          "label": "niedziela , 20 grudnia",
           "times": [
-            "12:00",
-            "13:30",
+            "12:30",
             "14:30",
-            "17:00"
+            "15:15"
           ]
         },
         {
-          "date": "2026-09-19",
-          "label": "sobota , 19 września",
+          "date": "2026-12-26",
+          "label": "sobota , 26 grudnia",
           "times": [
-            "12:00",
-            "13:30",
+            "12:30",
             "14:30",
-            "17:00"
+            "15:15"
           ]
         }
       ],
       "completeForScheduling": true,
-      "checkedAt": "2026-09-05T23:05:27.001Z",
+      "checkedAt": "2026-12-13T10:15:32.279Z",
       "stale": false
     },
     {
-      "id": "funtastic",
-      "title": "Funtastic",
-      "url": "https://energylandia.pl/show/funtastic/",
-      "description": "FUN i ZABAWA – oto FUNTASTIC! Zobacz czym tym razem zaskoczy Cię Energylandia! Ten fantastyczny pokaz to dawka śmiechu i dobrej zabawy!",
+      "id": "nastepny-przystanek-swieta",
+      "title": "Następny przystanek: Święta!",
+      "url": "https://energylandia.pl/show/nastepny-przystanek-swieta/",
+      "description": "Elfy są już gotowe do wielkiej świątecznej podróży! Wszystkie prezenty czekają spakowane, a elfy z niecierpliwością wypatrują magicznych sań Mikołaja, by wyruszyć w drogę i dostarczyć upominki dzieciom na całym świecie. Jednak… coś poszło nie tak! Mikołaj napotkał niespodziewane problemy, a to oznacza, że tegoroczna podróż do Laponii może wyglądać zupełnie inaczej, niż wszyscy się spodziewali! Jesteście ciekawi, co wydarzy się dalej? Zapraszamy na wyjątkowy świąteczny pokaz, podczas którego nasze elfy zabiorą Was w niezapomnianą podróż pełną magii, radości i niespodzianek. Wspólnie odkryjemy, jakie przygody czekają na nas po drodze i czy uda się dotrzeć do celu na czas! 📅 Kiedy? 13:30, 16:00, 16:45, 17:30 📍 Gdzie? 50. Teatr Egypt",
       "durationMinutes": 15,
       "durationLabel": "15 min",
-      "venue": "Town Hall Theatre",
-      "mapUrl": "https://energylandia.pl/mapa-parku/?location=238",
-      "imageUrl": "https://energylandia.pl/wp-content/uploads/2025/04/funtastic_900x600.jpg",
-      "officialModifiedAt": "2026-08-27T13:02:42.000Z",
+      "venue": "Teatr Egypt",
+      "mapUrl": "https://energylandia.pl/mapa-parku/?location=50",
+      "imageUrl": "https://energylandia.pl/wp-content/uploads/2024/06/show-nastepny-przystanek-swieta-900x600-1.jpg",
+      "officialModifiedAt": "2026-11-28T17:26:39.000Z",
       "schedule": [
         {
-          "date": "2026-09-06",
-          "label": "Dziś , 6 września",
+          "date": "2026-12-13",
+          "label": "Dziś , 13 grudnia",
           "times": [
-            "15:30"
+            "13:30",
+            "16:00",
+            "16:45",
+            "17:30"
           ]
         },
         {
-          "date": "2026-09-12",
-          "label": "sobota , 12 września",
+          "date": "2026-12-19",
+          "label": "sobota , 19 grudnia",
           "times": [
-            "15:30"
+            "13:30",
+            "16:00",
+            "16:45",
+            "17:30"
           ]
         },
         {
-          "date": "2026-09-13",
-          "label": "niedziela , 13 września",
+          "date": "2026-12-20",
+          "label": "niedziela , 20 grudnia",
           "times": [
-            "15:30"
+            "13:30",
+            "16:00",
+            "16:45",
+            "17:30"
           ]
         },
         {
-          "date": "2026-09-19",
-          "label": "sobota , 19 września",
+          "date": "2026-12-26",
+          "label": "sobota , 26 grudnia",
           "times": [
-            "15:30"
+            "13:30",
+            "16:00",
+            "16:45",
+            "17:30"
           ]
         }
       ],
       "completeForScheduling": true,
-      "checkedAt": "2026-09-05T23:05:27.001Z",
+      "checkedAt": "2026-12-13T10:15:32.279Z",
       "stale": false
     },
     {
-      "id": "poznaj-nasze-roboty-2",
-      "title": "MEET OUR ROBOTS",
-      "url": "https://energylandia.pl/show/poznaj-nasze-roboty-2/",
-      "description": "Poznaj Nasze Roboty! 🤖✨ 🔥 Wpadnij i zobacz niesamowitą stronę nowoczesnych technologii w Energylandii! 🚀 Kosmiczny taniec: Przyjdź, poznaj nasze inteligentne roboty i zobacz ich niesamowity show, którym potrafią rozkręcić każdą zabawę! 📸 Pamiątkowa fotka: Przybij z nimi piątkę i zrób sobie wyjątkowe, pamiątkowe zdjęcie. 🎉 Niezapomniane widowisko i super zabawa dla całej rodziny gwarantowane!",
+      "id": "santa-express",
+      "title": "Santa Express",
+      "url": "https://energylandia.pl/show/santa-express/",
+      "description": "Weź udział w świątecznej paradzie z ciuchcią Świętego Mikołaja! Santa Express w towarzystwie elfów i samego Mikołaja zabierze Cię w magiczną podróż pełną świateł, muzyki i prawdziwie zimowej magii.",
       "durationMinutes": 15,
       "durationLabel": "15 min",
-      "venue": "Teatr Colosseo",
-      "mapUrl": "https://energylandia.pl/mapa-parku/?location=54",
-      "imageUrl": "https://energylandia.pl/wp-content/uploads/2026/07/900x600.jpg",
-      "officialModifiedAt": "2026-08-31T18:08:50.000Z",
+      "venue": "Strefa Formuła",
+      "mapUrl": "https://energylandia.pl/mapa-parku/?location=118",
+      "imageUrl": "https://energylandia.pl/wp-content/uploads/2025/11/santa-express_900x600.jpg",
+      "officialModifiedAt": "2026-11-23T08:41:02.000Z",
       "schedule": [
         {
-          "date": "2026-09-06",
-          "label": "Dziś , 6 września",
+          "date": "2026-12-13",
+          "label": "Dziś , 13 grudnia",
           "times": [
-            "11:30",
-            "14:15",
-            "16:15",
-            "17:00"
+            "18:15"
           ]
         },
         {
-          "date": "2026-09-07",
-          "label": "Jutro , 7 września",
+          "date": "2026-12-19",
+          "label": "sobota , 19 grudnia",
           "times": [
-            "11:30",
-            "14:15",
-            "16:15",
-            "17:00"
+            "18:15"
           ]
         },
         {
-          "date": "2026-09-08",
-          "label": "wtorek , 8 września",
+          "date": "2026-12-20",
+          "label": "niedziela , 20 grudnia",
           "times": [
-            "11:30",
-            "14:15",
-            "16:15",
-            "17:00"
+            "18:15"
           ]
         },
         {
-          "date": "2026-09-09",
-          "label": "środa , 9 września",
+          "date": "2026-12-26",
+          "label": "sobota , 26 grudnia",
           "times": [
-            "11:30",
-            "14:15",
-            "16:15",
-            "17:00"
+            "18:15"
           ]
         }
       ],
       "completeForScheduling": true,
-      "checkedAt": "2026-09-05T23:05:27.001Z",
+      "checkedAt": "2026-12-13T10:15:32.279Z",
       "stale": false
     },
     {
-      "id": "planetarium",
-      "title": "Planetarium",
-      "url": "https://energylandia.pl/show/planetarium/",
-      "description": "Planetarium oferuje kilkunastominutowe seanse o ciekawej – zwłaszcza dla młodzieży jak również dorosłych – tematyce. Klimatyzowana, przestronna sala, z wygodnymi fotelami sprawi, że “podróż w kosmos” będzie jeszcze przyjemniejsza. Z atrakcji mogą skorzystać dzieci już od 8 roku życia.",
+      "id": "spotkanie-z-emi-i-energusiem",
+      "title": "Spotkanie z Emi i Energusiem",
+      "url": "https://energylandia.pl/show/spotkanie-z-emi-i-energusiem/",
+      "description": "Nasze maskotki czekają na Ciebie! Chcesz zrobić sobie pamiątkowe zdjęcie? A może przybić piątkę lub przytulić się do swojego ulubieńca? Ten czas jest właśnie dla Ciebie!",
       "durationMinutes": 15,
       "durationLabel": "15 min",
-      "venue": "Planetarium",
-      "mapUrl": "https://energylandia.pl/mapa-parku/?location=76",
-      "imageUrl": "https://energylandia.pl/wp-content/uploads/2024/06/Planetarium_2024_1.jpg",
-      "officialModifiedAt": "2024-06-20T11:36:09.000Z",
-      "schedule": [],
-      "completeForScheduling": false,
-      "checkedAt": "2026-09-05T23:05:27.001Z",
+      "venue": "Strefa Formuła",
+      "mapUrl": "https://energylandia.pl/mapa-parku/?location=118",
+      "imageUrl": "https://energylandia.pl/wp-content/uploads/2024/06/spotkanie-z-emi-i-energusiem-wk-2026-900x600-1.jpg",
+      "officialModifiedAt": "2026-11-23T08:55:01.000Z",
+      "schedule": [
+        {
+          "date": "2026-12-13",
+          "label": "Dziś , 13 grudnia",
+          "times": [
+            "13:45"
+          ]
+        },
+        {
+          "date": "2026-12-19",
+          "label": "sobota , 19 grudnia",
+          "times": [
+            "13:45"
+          ]
+        },
+        {
+          "date": "2026-12-20",
+          "label": "niedziela , 20 grudnia",
+          "times": [
+            "13:45"
+          ]
+        },
+        {
+          "date": "2026-12-26",
+          "label": "sobota , 26 grudnia",
+          "times": [
+            "13:45"
+          ]
+        }
+      ],
+      "completeForScheduling": true,
+      "checkedAt": "2026-12-13T10:15:32.279Z",
       "stale": false
     },
     {
-      "id": "pyramid-cinema-7d",
-      "title": "Pyramid Cinema 7D",
-      "url": "https://energylandia.pl/show/pyramid-cinema-7d/",
-      "description": "Pyramid Cinema to kino 7D oferujące odwiedzającym niesamowite przeżycia dzięki połączeniu i zsynchronizowaniu projekcji filmów trójwymiarowych z krystalicznie czystym dźwiękiem przestrzennym oraz specjalnym efektom w jakie dodatkowo wyposażone są fotele i sala kinowa. Połączenie tych wszystkich elementów daje uczestnikom odczuwalne wszystkimi zmysłami, pełne i niemalże namacalne wrażenie przeniesienia się w fikcyjny, fantastyczny świat. Budynek w kształcie ogromnej piramidy, potężne posągi faraonów i rzeźby Anubisa oraz wszystkie elementy aranżacji utrzymane w starożytnej egipskiej stylizacji jeszcze bardziej podkreślają wyjątkowy charakter tej atrakcji. Z atrakcji mogą skorzystać dzieci już od 6 roku życia.",
-      "durationMinutes": 20,
-      "durationLabel": "20 min",
-      "venue": "Pyramid Cinema 7D",
-      "mapUrl": "https://energylandia.pl/mapa-parku/?location=56",
-      "imageUrl": "https://energylandia.pl/wp-content/uploads/2020/01/Pyramid_Cinema_2024_5.jpg",
-      "officialModifiedAt": "2024-06-20T08:16:46.000Z",
-      "schedule": [],
-      "completeForScheduling": false,
-      "checkedAt": "2026-09-05T23:05:27.001Z",
-      "stale": false
-    },
-    {
-      "id": "spotkanie-z-maskotkami",
-      "title": "Spotkanie z Maskotkami",
-      "url": "https://energylandia.pl/show/spotkanie-z-maskotkami/",
-      "description": "Nasze maskotki czekają na Ciebie! Chcesz zrobić sobie pamiątkowe zdjęcie? A może przybić piątkę lub przytulić się do swojego ulubieńca? Żółw Bartuś, Króliczka Sissi i Lew Leoś Zapraszają! Ten czas jest właśnie dla Ciebie! Miejsce pokazu: 10:00 / 11:00 / 17:00 – Dziedziniec 12:00 / 13:30 – Kids Show (82) 14:45 – Cotton Candy (204) 16:00 – Toffee Theatre (225)",
+      "id": "spotkanie-z-maskotkami-225",
+      "title": "Spotkanie z Emi i Energusiem",
+      "url": "https://energylandia.pl/show/spotkanie-z-maskotkami-225/",
+      "description": "Nasze maskotki czekają na Ciebie na Dziedzińcu, Chcesz zrobić sobie pamiątkowe zdjęcie? A może przybić piątkę lub przytulić się do swojego ulubieńca? Ten czas jest właśnie dla Ciebie!",
       "durationMinutes": 15,
       "durationLabel": "15 min",
-      "venue": "Spotkanie z Maskotkami",
+      "venue": "Dziedziniec",
+      "mapUrl": "https://energylandia.pl/mapa-parku/?location=2",
+      "imageUrl": "https://energylandia.pl/wp-content/uploads/2024/06/spotkanie-z-emi-i-energusiem-wk-2026-900x600-1.jpg",
+      "officialModifiedAt": "2026-11-23T08:54:54.000Z",
+      "schedule": [
+        {
+          "date": "2026-12-13",
+          "label": "Dziś , 13 grudnia",
+          "times": [
+            "18:30"
+          ]
+        },
+        {
+          "date": "2026-12-19",
+          "label": "sobota , 19 grudnia",
+          "times": [
+            "18:30"
+          ]
+        },
+        {
+          "date": "2026-12-20",
+          "label": "niedziela , 20 grudnia",
+          "times": [
+            "18:30"
+          ]
+        },
+        {
+          "date": "2026-12-26",
+          "label": "sobota , 26 grudnia",
+          "times": [
+            "18:30"
+          ]
+        }
+      ],
+      "completeForScheduling": true,
+      "checkedAt": "2026-12-13T10:15:32.279Z",
+      "stale": false
+    },
+    {
+      "id": "spotkanie-z-maskotkami-225-2",
+      "title": "Spotkanie z Emi i Energusiem",
+      "url": "https://energylandia.pl/show/spotkanie-z-maskotkami-225-2/",
+      "description": "Nasze maskotki czekają na Ciebie na Dziedzińcu, Chcesz zrobić sobie pamiątkowe zdjęcie? A może przybić piątkę lub przytulić się do swojego ulubieńca? Ten czas jest właśnie dla Ciebie!",
+      "durationMinutes": 15,
+      "durationLabel": "15 min",
+      "venue": "Lancelot Shop",
       "mapUrl": null,
-      "imageUrl": "https://energylandia.pl/wp-content/uploads/2026/04/meeting_with_mascots.jpg",
-      "officialModifiedAt": "2026-08-31T18:09:48.000Z",
+      "imageUrl": "https://energylandia.pl/wp-content/uploads/2024/06/spotkanie-z-emi-i-energusiem-wk-2026-900x600-1.jpg",
+      "officialModifiedAt": "2026-11-23T08:54:58.000Z",
       "schedule": [
         {
-          "date": "2026-09-06",
-          "label": "Dziś , 6 września",
+          "date": "2026-12-13",
+          "label": "Dziś , 13 grudnia",
           "times": [
-            "10:00",
-            "11:00",
-            "12:00",
-            "13:30",
-            "14:45",
-            "16:00"
+            "16:30"
           ]
         },
         {
-          "date": "2026-09-07",
-          "label": "Jutro , 7 września",
+          "date": "2026-12-19",
+          "label": "sobota , 19 grudnia",
           "times": [
-            "10:00",
-            "11:00",
-            "12:00",
-            "13:30",
-            "14:45",
-            "16:00"
+            "16:30"
           ]
         },
         {
-          "date": "2026-09-08",
-          "label": "wtorek , 8 września",
+          "date": "2026-12-20",
+          "label": "niedziela , 20 grudnia",
           "times": [
-            "10:00",
-            "11:00",
-            "12:00",
-            "13:30",
-            "14:45",
-            "16:00"
+            "16:30"
           ]
         },
         {
-          "date": "2026-09-09",
-          "label": "środa , 9 września",
+          "date": "2026-12-26",
+          "label": "sobota , 26 grudnia",
           "times": [
-            "10:00",
-            "11:00",
-            "12:00",
-            "13:30",
-            "14:45",
-            "16:00"
+            "16:30"
           ]
         }
       ],
       "completeForScheduling": true,
-      "checkedAt": "2026-09-05T23:05:27.001Z",
+      "checkedAt": "2026-12-13T10:15:32.279Z",
       "stale": false
     },
     {
-      "id": "teatr-egipt",
-      "title": "Teatr Egypt",
-      "url": "https://energylandia.pl/show/teatr-egipt/",
-      "description": "Tutaj Goście zobaczą najnowsze pokazy w wykonaniu naszych zdolnych artystów. Widowiska o charakterze muzycznym, musicalowym, teatralnym czy tanecznym.",
-      "durationMinutes": 15,
-      "durationLabel": "15 min",
-      "venue": "Teatr Egypt",
-      "mapUrl": "https://energylandia.pl/mapa-parku/?location=50",
-      "imageUrl": "https://energylandia.pl/wp-content/uploads/2020/01/teatr_egypt_2024_1.jpg",
-      "officialModifiedAt": "2024-06-20T11:51:22.000Z",
+      "id": "spotkanie-ze-sw-mikolajem",
+      "title": "Spotkanie ze Św. Mikołajem",
+      "url": "https://energylandia.pl/show/spotkanie-ze-sw-mikolajem/",
+      "description": "Czy widzieliście kiedyś Mikołaja? Tajemniczy „ktoś” podrzucał nam w dzieciństwie ukradkiem wymarzone prezenty! Teraz w Energylandii nareszcie możecie go poznać osobiście! Oczywiście to nie zwalnia nas wszystkich z obowiązku napisania listu do Mikołaja i opowieści o naszych marzeniach. Ale, ale! Do rzeczy! Od 28 listopada owiany legendą Święty Mikołaj będzie rezydował właśnie w Energylandii! Będzie miał czas dla Ciebie i Twoich bliskich! Możesz zrobić z nim zdjęcie, a nawet dać się obdarować upominkiem. Daj się oczarować magii naszego zimowego parku! Te chwile zostaną w Tobie i Twoich bliskich na zawsze. 📅 Kiedy? 12:30-17:30 📍 Gdzie? 164. Lancelot Shop",
+      "durationMinutes": 10,
+      "durationLabel": "10 min",
+      "venue": "Lancelot Shop",
+      "mapUrl": null,
+      "imageUrl": "https://energylandia.pl/wp-content/uploads/2024/06/spotkanie-z-mikolajem-wk-2026-900x600-1.jpg",
+      "officialModifiedAt": "2026-11-26T15:40:29.000Z",
       "schedule": [],
       "completeForScheduling": false,
-      "checkedAt": "2026-09-05T23:05:27.001Z",
+      "checkedAt": "2026-12-13T10:15:32.279Z",
       "stale": false
     },
     {
-      "id": "the-book-of-magic",
-      "title": "The Book Of Magic",
-      "url": "https://energylandia.pl/show/the-book-of-magic/",
-      "description": "The Book of Magic – Pokaz z udziałem robotów! 🤖✨ Głęboko pod ziemią Energylandia skrywa swoją największą tajemnicę. To właśnie tam znajduje się miejsce, gdzie magia spotyka się z najnowocześniejszą technologią, a to, co niemożliwe, dzieje się na naszych oczach. Daj się zaczarować i sprawdź, jakie technologiczne sekrety kryje „The Book of Magic” podczas tego wyjątkowego widowiska z udziałem inteligentnych robotów! 🔮",
+      "id": "warsztaty-ozdob-swiatecznych-2",
+      "title": "Warsztaty Ozdób Świątecznych",
+      "url": "https://energylandia.pl/show/warsztaty-ozdob-swiatecznych-2/",
+      "description": "Poczuj magię świąt i stwórz własną, niepowtarzalną ozdobę choinkową! Podczas warsztatów uczestnicy będą mogli wykazać się kreatywnością, dekorując bombki według własnego pomysłu. To doskonała okazja do wspólnej zabawy w świątecznej atmosferze oraz stworzenia wyjątkowej pamiątki z wizyty w Winter Kingdom, która ozdobi domową choinkę. 📅 Kiedy? 12:30-17:30 📍 Gdzie? 71. Ice Cream Lab",
       "durationMinutes": 15,
       "durationLabel": "15 min",
-      "venue": "Teatr Egypt",
-      "mapUrl": "https://energylandia.pl/mapa-parku/?location=50",
-      "imageUrl": "https://energylandia.pl/wp-content/uploads/2025/04/the_book_of_magic-1.jpg",
-      "officialModifiedAt": "2026-08-27T12:35:07.000Z",
+      "venue": "Warsztaty Ozdób Świątecznych",
+      "mapUrl": null,
+      "imageUrl": "https://energylandia.pl/wp-content/uploads/2024/06/warsztaty-ozdob-swiatecznych-wk-2026-900x600-1.jpg",
+      "officialModifiedAt": "2026-11-26T15:39:17.000Z",
+      "schedule": [],
+      "completeForScheduling": false,
+      "checkedAt": "2026-12-13T10:15:32.279Z",
+      "stale": false
+    },
+    {
+      "id": "warsztaty-piernikowe-2",
+      "title": "Warsztaty Piernikowe",
+      "url": "https://energylandia.pl/show/warsztaty-piernikowe-2/",
+      "description": "Dołącz do świątecznej zabawy i stwórz własne, wyjątkowe pierniki! Podczas warsztatów nauczysz się technik dekoracji, które pozwolą Ci wyczarować prawdziwe cukiernicze dzieła sztuki. Świąteczna atmosfera gwarantowana! 📅 Kiedy? 12:30-17:30 📍 Gdzie? 168. Ice Factory",
+      "durationMinutes": 15,
+      "durationLabel": "15 min",
+      "venue": "Ice Factory",
+      "mapUrl": "https://energylandia.pl/mapa-parku/?location=168",
+      "imageUrl": "https://energylandia.pl/wp-content/uploads/2024/06/warsztaty-piernikowe-wk-2026-900x600-1.jpg",
+      "officialModifiedAt": "2026-11-26T15:39:53.000Z",
+      "schedule": [],
+      "completeForScheduling": false,
+      "checkedAt": "2026-12-13T10:15:32.279Z",
+      "stale": false
+    },
+    {
+      "id": "warsztaty-pisania-listow-do-sw-mikolaja",
+      "title": "Warsztaty Pisania Listów do Św. Mikołaja",
+      "url": "https://energylandia.pl/show/warsztaty-pisania-listow-do-sw-mikolaja/",
+      "description": "Zapraszamy wszystkie dzieci do Poczty Świętego Mikołaja, gdzie możecie wysłać swój list! To doskonała okazja, by wyrazić swoje marzenia i stworzyć piękne, kolorowe listy pełne świątecznego czaru. 📅 Kiedy? 11:30-18:30 📍 Gdzie? Poczta Świętego Mikołaja, obok Muertos House",
+      "durationMinutes": 15,
+      "durationLabel": "15 min",
+      "venue": "Warsztaty Pisania Listów do Św. Mikołaja",
+      "mapUrl": null,
+      "imageUrl": "https://energylandia.pl/wp-content/uploads/2024/11/warsztaty-pisania-listow-900x600-2.jpg",
+      "officialModifiedAt": "2026-11-26T15:38:43.000Z",
+      "schedule": [],
+      "completeForScheduling": false,
+      "checkedAt": "2026-12-13T10:15:32.279Z",
+      "stale": false
+    },
+    {
+      "id": "hello-winter",
+      "title": "Welcome to Winter Kingdom",
+      "url": "https://energylandia.pl/show/hello-winter/",
+      "description": "Magiczne show otwierające bramy do Winter Kingdom! Święty Mikołaj, maskotki oraz elfy przywitają Cię przed bramami Energylandii! 📅 Kiedy? 11:20 📍 Gdzie? Dziedziniec",
+      "durationMinutes": 10,
+      "durationLabel": "10 min",
+      "venue": "Dziedziniec",
+      "mapUrl": "https://energylandia.pl/mapa-parku/?location=2",
+      "imageUrl": "https://energylandia.pl/wp-content/uploads/2025/11/helo_winter.jpg",
+      "officialModifiedAt": "2026-11-26T15:41:02.000Z",
       "schedule": [
         {
-          "date": "2026-09-06",
-          "label": "Dziś , 6 września",
+          "date": "2026-12-13",
+          "label": "Dziś , 13 grudnia",
           "times": [
-            "13:00",
-            "15:00"
+            "11:20"
           ]
         },
         {
-          "date": "2026-09-07",
-          "label": "Jutro , 7 września",
+          "date": "2026-12-19",
+          "label": "sobota , 19 grudnia",
           "times": [
-            "13:00",
-            "15:00"
+            "11:20"
           ]
         },
         {
-          "date": "2026-09-08",
-          "label": "wtorek , 8 września",
+          "date": "2026-12-20",
+          "label": "niedziela , 20 grudnia",
           "times": [
-            "13:00",
-            "15:00"
+            "11:20"
           ]
         },
         {
-          "date": "2026-09-09",
-          "label": "środa , 9 września",
+          "date": "2026-12-26",
+          "label": "sobota , 26 grudnia",
           "times": [
-            "13:00",
-            "15:00"
+            "11:20"
           ]
         }
       ],
       "completeForScheduling": true,
-      "checkedAt": "2026-09-05T23:05:27.001Z",
-      "stale": false
-    },
-    {
-      "id": "toffee-theatre",
-      "title": "Toffee Theatre",
-      "url": "https://energylandia.pl/show/toffee-theatre/",
-      "description": "Wyjątkowe miejsce pokazów! Tutaj zachwycicie się talentem naszych artystów! W repertuarze teatru: The Balloons Party Show oraz Spotkanie z Maskotkami.",
-      "durationMinutes": 15,
-      "durationLabel": "15 min",
-      "venue": "Toffee Theatre",
-      "mapUrl": "https://energylandia.pl/mapa-parku/?location=225",
-      "imageUrl": "https://energylandia.pl/wp-content/uploads/2024/06/L52A0607-1-scaled.jpg",
-      "officialModifiedAt": "2026-06-30T14:02:05.000Z",
-      "schedule": [],
-      "completeForScheduling": false,
-      "checkedAt": "2026-09-05T23:05:27.001Z",
+      "checkedAt": "2026-12-13T10:15:32.279Z",
       "stale": false
     }
   ],

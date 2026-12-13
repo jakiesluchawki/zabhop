@@ -66,7 +66,9 @@ export async function main(args = process.argv.slice(2)) {
   assert.ok(EDITABLE_STATES.has(version.attributes.appVersionState), 'Version needs a separate correction workflow before submission');
   const blockers = [];
   if (app.attributes.contentRightsDeclaration !== 'USES_THIRD_PARTY_CONTENT') blockers.push('Content-rights declaration has not been confirmed in App Store Connect');
-  if (!locale.attributes.description || !locale.attributes.supportUrl || !locale.attributes.keywords) blockers.push('Polish store metadata is incomplete');
+  if (!locale.attributes.description || !locale.attributes.supportUrl || !locale.attributes.keywords || !locale.attributes.whatsNew?.trim()) blockers.push('Polish store metadata or update notes are incomplete');
+  if (version.attributes.releaseType !== 'AFTER_APPROVAL') blockers.push('Automatic release after approval is not selected');
+  if (attachedBuildId && attachedBuildId !== build.id) blockers.push('A different build is attached; inspect it before replacing it');
   if (!version.attributes.copyright || version.attributes.usesIdfa !== false) blockers.push('Copyright or IDFA declaration is missing');
   const infoResponse = await api(`/v1/apps/${APP_ID}/appInfos?include=appInfoLocalizations,primaryCategory`);
   const info = infoResponse.data.find(item => item.attributes.appStoreState === 'PREPARE_FOR_SUBMISSION') || infoResponse.data[0];
@@ -95,11 +97,11 @@ export async function main(args = process.argv.slice(2)) {
   const journal = { ...plan, changes: [] };
   const record = async (label, response) => {
     journal.changes.push({ label, data: response?.data ?? null });
-    await save('review-submission.json', journal);
+    await save(`review-submission-${VERSION}.json`, journal);
     console.log(JSON.stringify({ label, id: response?.data?.id, state: response?.data?.attributes?.state }));
     return response?.data;
   };
-  await save('review-submission.json', journal);
+  await save(`review-submission-${VERSION}.json`, journal);
   if (attachedBuildId !== build.id) {
     await record('Attach verified build', await api(`/v1/appStoreVersions/${VERSION_ID}/relationships/build`, 'PATCH', { data: { type: 'builds', id: build.id } }));
     const attached = (await api(`/v1/appStoreVersions/${VERSION_ID}/relationships/build`)).data;
@@ -116,7 +118,7 @@ export async function main(args = process.argv.slice(2)) {
   assert.equal(finalVersion.relationships.build.data.id, build.id, 'Submitted build differs from the verified build');
   const result = { appId: APP_ID, versionId: VERSION_ID, buildId: build.id, buildNumber: options.build, submissionId: draft.id, state: finalSubmission.attributes.state, checkedAt: new Date().toISOString() };
   journal.result = result;
-  await save('review-submission.json', journal);
+  await save(`review-submission-${VERSION}.json`, journal);
   console.log(JSON.stringify(result, null, 2));
   return result;
 }

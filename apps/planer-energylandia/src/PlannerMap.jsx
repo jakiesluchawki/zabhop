@@ -1,8 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 
-const PARK_CENTER = [50.00015, 19.4067];
 const PARK_BOUNDS = L.latLngBounds([49.9966, 19.3985], [50.0028, 19.4157]);
 
 function coordinates(item) {
@@ -77,6 +76,7 @@ export function PlannerMap({
   toilets = [],
   completedIds = [],
   selectedId = null,
+  nextId = null,
   showToilets = false,
   position = null,
   onSelect,
@@ -84,23 +84,32 @@ export function PlannerMap({
   const elementRef = useRef(null);
   const mapRef = useRef(null);
   const layersRef = useRef(null);
+  const [tileError, setTileError] = useState(false);
+  const fittedRouteRef = useRef(null);
+  const fitRoute = () => {
+    const points = items.filter((item) => !completedIds.includes(item.id)).map(coordinates).filter(Boolean);
+    if (points.length) mapRef.current?.fitBounds(L.latLngBounds(points), { padding: [36, 36], maxZoom: 17, animate: false });
+    else mapRef.current?.fitBounds(PARK_BOUNDS, { padding: [12, 12], animate: false });
+  };
 
   useEffect(() => {
     if (!elementRef.current || mapRef.current) return undefined;
     const map = L.map(elementRef.current, {
-      center: PARK_CENTER,
-      zoom: 16,
       minZoom: 14,
       maxZoom: 19,
       maxBounds: PARK_BOUNDS.pad(0.35),
       zoomControl: false,
       attributionControl: false,
+      scrollWheelZoom: false,
     });
+    // Fit before attaching the tile layer: fetch only the visible route.
+    mapRef.current = map;
+    fitRoute();
     L.control.attribution({ prefix: false }).addTo(map);
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
       attribution: 'Dane mapy &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-    }).addTo(map);
+    }).on("tileerror", () => setTileError(true)).addTo(map);
     L.control.zoom({
       position: "topright",
       zoomInTitle: "Przybliż mapę",
@@ -110,11 +119,11 @@ export function PlannerMap({
     container.setAttribute("lang", "pl");
     container.setAttribute("role", "region");
     container.setAttribute("aria-label", "Interaktywna mapa planu Energylandii");
-    map.fitBounds(PARK_BOUNDS, { padding: [8, 8] });
     layersRef.current = L.layerGroup().addTo(map);
-    mapRef.current = map;
-    window.setTimeout(() => map.invalidateSize(), 0);
+    const resize = new ResizeObserver(() => map.invalidateSize());
+    resize.observe(elementRef.current);
     return () => {
+      resize.disconnect();
       map.remove();
       mapRef.current = null;
       layersRef.current = null;
@@ -152,11 +161,12 @@ export function PlannerMap({
       if (!point) return;
       const sequence = item.sequence ?? index + 1;
       const selected = item.id === selectedId;
+      const next = item.id === nextId;
       const kind = item.markerKind === "split" ? "split" : "together";
       const size = selected ? 44 : 40;
       const accessibleName = `${sequence}. ${item.name}. ${kind === "split" ? "Podział grupy" : "Wszyscy razem"}. Otwórz szczegóły.`;
       const icon = L.divIcon({
-        className: `planner-marker planner-marker--${kind}${selected ? " planner-marker--selected" : ""}`,
+        className: `planner-marker planner-marker--${kind}${selected ? " planner-marker--selected" : ""}${next ? " planner-marker--next" : ""}`,
         html: `<span aria-hidden="true">${sequence}</span>`,
         iconSize: [size, size],
         iconAnchor: [size / 2, size / 2],
@@ -167,7 +177,7 @@ export function PlannerMap({
         title: accessibleName,
         alt: accessibleName,
         riseOnHover: true,
-        zIndexOffset: selected ? 1000 : kind === "split" ? 200 : 100,
+        zIndexOffset: selected ? 1000 : next ? 900 : kind === "split" ? 200 : 100,
       }).addTo(layer);
       marker.bindTooltip(`${sequence}. ${item.name}`, { direction: "top" });
       marker.on("click", () => onSelect?.(item));
@@ -240,7 +250,20 @@ export function PlannerMap({
       }
       userMarker.bringToFront();
     }
-  }, [items, toilets, completedIds, selectedId, showToilets, position, onSelect]);
+    const routeKey = items.map((item) => `${item.id}:${item.sequence}`).join("|");
+    if (fittedRouteRef.current !== routeKey) {
+      fittedRouteRef.current = routeKey;
+      fitRoute();
+    }
+  }, [items, toilets, completedIds, selectedId, nextId, showToilets, position, onSelect]);
 
-  return <div ref={elementRef} className="planner-map" role="region" lang="pl" aria-label="Interaktywna mapa planu Energylandii" />;
+  return <div className="planner-map-frame">
+    <div ref={elementRef} className="planner-map" role="region" lang="pl" aria-label="Interaktywna mapa planu Energylandii" />
+    <div className="map-view-actions"><button type="button" onClick={fitRoute}>Cała trasa</button><button type="button" disabled={!nextId} onClick={() => {
+      const point = coordinates(items.find((item) => item.id === nextId));
+      if (point) mapRef.current?.setView(point, 18, { animate: false });
+    }}>Następny punkt</button><a href="https://energylandia.pl/mapa-parku/" target="_blank" rel="noreferrer">Mapa parku</a></div>
+    {tileError && <p className="map-load-warning" role="status">Podkład mapy nie wczytał się w całości. Punkty i lista pozostają dostępne; otwórz oficjalną mapę lub prowadzenie z opisu atrakcji.</p>}
+    <p className="map-reading-note">Numery odpowiadają liście. Fioletowa linia pokazuje kolejność, nie przebieg alejek. Czasy marszu są szacunkowe.</p>
+  </div>;
 }

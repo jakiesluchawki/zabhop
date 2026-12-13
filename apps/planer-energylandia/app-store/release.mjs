@@ -5,10 +5,12 @@ import { access, chmod, mkdir, readFile } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { configuration, findApp, privateDirectory, save } from './asc.mjs';
+import { APP_ID, VERSION } from './release-common.mjs';
 
 const appDirectory = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const config = await configuration();
 const app = await findApp();
+assert.equal(app.id, APP_ID, 'Unexpected App Store app');
 const upload = process.argv.includes('--upload');
 const build = process.env.POGODAPARK_BUILD_NUMBER || new Date().toISOString().replace(/\D/g, '').slice(0, 14);
 assert.match(build, /^\d{1,18}$/);
@@ -50,6 +52,7 @@ try {
       POGODAPARK_SIGNING_IDENTITY: config.certificateFingerprint,
       POGODAPARK_PROVISIONING_PROFILE_SPECIFIER: config.profileName,
       POGODAPARK_BUILD_NUMBER: build,
+      POGODAPARK_MARKETING_VERSION: VERSION,
       POGODAPARK_RELEASE_DIR: releaseDirectory,
     },
   });
@@ -58,7 +61,7 @@ try {
   console.log('Release started; detailed output is stored privately in release.log.');
   const code = await new Promise((resolveCode, reject) => { child.once('error', reject); child.once('close', resolveCode); });
   await new Promise(resolveDone => log.end(resolveDone));
-  await save('release-last.json', { appId: app.id, bundleId: app.attributes.bundleId, build, startedAt, finishedAt: new Date().toISOString(), releaseDirectory, exitCode: code });
+  await save(`release-last-${VERSION}.json`, { appId: app.id, bundleId: app.attributes.bundleId, build, startedAt, finishedAt: new Date().toISOString(), releaseDirectory, exitCode: code });
   assert.equal(code, 0, 'Archive/upload failed; inspect the private release.log. No successful upload is implied.');
   console.log('Archive upload completed. Verify Apple processing separately before submission.');
 } finally {

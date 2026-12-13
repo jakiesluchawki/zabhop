@@ -31,6 +31,11 @@ function localHour(date) {
   return Number(localParts(date).hour);
 }
 
+export function warsawMinutes(date = new Date()) {
+  const { hour, minute } = localParts(date);
+  return Number(hour) * 60 + Number(minute);
+}
+
 export function nextLocalHour(date = new Date()) {
   const parts = localParts(date);
   const hour = Number(parts.hour);
@@ -131,32 +136,6 @@ async function fetchBrightSky(firstDay, lastDay) {
   return { hours, updatedAt: new Date().toISOString() };
 }
 
-function parseIcmDate(value) {
-  if (!/^\d{10}$/.test(value)) return null;
-  return new Date(Date.UTC(
-    Number(value.slice(0, 4)),
-    Number(value.slice(4, 6)) - 1,
-    Number(value.slice(6, 8)),
-    Number(value.slice(8, 10)),
-  ));
-}
-
-async function fetchIcm() {
-  const pageUrl = "https://www.meteo.pl/um/php/meteorogram_id_um.php?id=614&ntype=0u";
-  const response = await fetchWithTimeout(pageUrl);
-  const html = await response.text();
-  const forecastDate = html.match(/var fcstdate = "(\d{10})"/)?.[1];
-  const column = html.match(/var act_x = (\d+)/)?.[1];
-  const row = html.match(/var act_y = (\d+)/)?.[1];
-  if (!forecastDate || !column || !row) throw new Error("Nie rozpoznano parametrów meteorogramu ICM");
-  return {
-    updatedAt: parseIcmDate(forecastDate)?.toISOString() ?? null,
-    pageUrl,
-    imageUrl: `https://www.meteo.pl/um/metco/mgram_pict.php?ntype=0u&fdate=${forecastDate}&row=${row}&col=${column}&lang=pl`,
-    forecastDate,
-  };
-}
-
 export async function loadAntistormNowcast() {
   const response = await fetchWithTimeout("https://antistorm.eu/webservice.php?id=385");
   const raw = await response.text();
@@ -255,22 +234,19 @@ export function summarizeWeatherSources(weather) {
 
 export async function loadWeather() {
   const { today, tomorrow, dayAfterTomorrow } = todayAndTomorrow();
-  const [openMeteoResult, metResult, brightSkyResult, icmResult, antistormResult] = await Promise.allSettled([
+  const [openMeteoResult, metResult, brightSkyResult, antistormResult] = await Promise.allSettled([
     fetchOpenMeteo(),
     fetchMetNorway(),
     fetchBrightSky(today, dayAfterTomorrow),
-    fetchIcm(),
     loadAntistormNowcast(),
   ]);
 
   const openMeteo = openMeteoResult.status === "fulfilled" ? openMeteoResult.value : null;
   const metNorway = metResult.status === "fulfilled" ? metResult.value : null;
   const brightSky = brightSkyResult.status === "fulfilled" ? brightSkyResult.value : null;
-  const icm = icmResult.status === "fulfilled" ? icmResult.value : null;
   const antistorm = antistormResult.status === "fulfilled" ? antistormResult.value : null;
 
   const sources = [
-    sourceRecord("ICM UM 4 km", icmResult, () => "Trend na dzień • przebieg modelu, nie alert", "Meteorogram chwilowo niedostępny", icm?.pageUrl),
     sourceRecord("Open-Meteo", openMeteoResult, () => "Prognoza godzinowa • Zator", "Brak odpowiedzi API", "https://open-meteo.com/"),
     sourceRecord("MET Norway", metResult, () => "Locationforecast • Zator", "Brak odpowiedzi API", "https://api.met.no/"),
     sourceRecord("DWD / Bright Sky", brightSkyResult, () => "Niemiecki model DWD • Zator", "Brak odpowiedzi API", "https://brightsky.dev/"),
@@ -295,7 +271,6 @@ export async function loadWeather() {
     tomorrow,
     dayAfterTomorrow,
     sources,
-    icm,
     antistorm,
     numericSourceCount,
     availableSourceCount: sources.filter((source) => source.status === "ok").length,

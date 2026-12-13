@@ -4,17 +4,39 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#ffe1eb" />
-    <meta name="description" content="PogodaPark: ocena sensu wyjazdu, alert opadowy i plan Energylandii dopasowany do składu, wzrostu oraz preferencji grupy." />
+    <meta name="description" content="Sprawdź pogodę i godziny otwarcia Energylandii, ułóż plan na 1–3 dni i zaznaczaj odwiedzone atrakcje. Bez konta, na stronie, iPhonie i iPadzie." />
     <meta property="og:title" content="PogodaPark — pogoda i wasza trasa po Energylandii" />
-    <meta property="og:description" content="Sprawdź, na ile dni warto jechać, a potem ułóż bezpieczną trasę dla całej grupy." />
-    <meta property="og:image" content="./icon-192-v3.png" />
+    <meta property="og:description" content="Wybierz dzień, dopasuj atrakcje do wieku i wzrostu grupy, a w parku sprawdź, dokąd pójść dalej." />
+    <meta property="og:image" content="https://jakiesluchawki.github.io/zabhop/planer-energylandia/assets/entry-choice-v1.jpg" />
+    <meta property="og:image:alt" content="Filcowa mapa PogodaPark z dwiema drogami: pogoda i plan wizyty." />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="pl_PL" />
+    <link rel="canonical" href="https://jakiesluchawki.github.io/zabhop/planer-energylandia/" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" href="./icon-192-v3.png" />
     <link rel="apple-touch-icon" href="./icon-192-v3.png" />
     <title>PogodaPark — pogoda i plan Energylandii</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div role="status" style="min-height:90vh;display:grid;place-content:center;justify-items:center;gap:12px;padding:20px;text-align:center;color:#5c5935;font:16px system-ui">
+        <strong style="font:30px Georgia,serif">PogodaPark</strong>
+        <span>Otwieram planer…</span>
+        <button id="startup-retry" type="button" hidden style="min-height:48px;padding:10px 20px;border:0;border-radius:16px;background:#6130c4;color:white;font:inherit">Spróbuj ponownie</button>
+      </div>
+    </div>
+    <script>
+      if (location.protocol !== "capacitor:") {
+        setTimeout(() => {
+          const button = document.getElementById("startup-retry");
+          if (button) {
+            button.hidden = false;
+            button.onclick = () => location.reload();
+          }
+        }, 8000);
+      }
+    </script>
+    <noscript>PogodaPark wymaga JavaScriptu. Możesz też otworzyć <a href="./support.html">pomoc</a> lub <a href="https://apps.apple.com/pl/app/pogodapark/id6808553115">PogodaPark w App Store</a>.</noscript>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

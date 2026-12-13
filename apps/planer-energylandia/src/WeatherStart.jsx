@@ -24,8 +24,11 @@ import {
   OFFICIAL_PARK_CALENDAR_URL,
   PARK_HOURS,
   summarizeWeatherSources,
+  warsawMinutes,
 } from "./weather.js";
-import { parkCalendarFreshness, parkDayForDate } from "./parkCalendar.js";
+import { parkDayForDate } from "./parkCalendar.js";
+import { temperatureRange, weatherHeadline } from "./visitContext.js";
+import { VisitStatus } from "./VisitStatus.jsx";
 
 const DIAL_ANGLES = Object.freeze({ sun: -48, cloud: 50, rain: 180 });
 const DIAL_LABELS = Object.freeze({ sun: "słońce", cloud: "chmury", rain: "deszcz" });
@@ -50,6 +53,7 @@ function formatVisitStart(dateKey) {
 function visitHeadline(visit) {
   if (visit?.status === "park-closed") return "Park jest zamknięty w tych dniach.";
   if (!visit || visit.dayCount == null) return "Najpierw sprawdźmy pogodę.";
+  if (visit.calendarConfirmed === false) return "Pogoda to jeszcze nie termin.";
   if (visit.status === "avoid") return "Jeszcze nie kupuj dłuższego pobytu.";
   if (visit.dayCount === 3) return "3 dni mają sens.";
   if (visit.dayCount === 2) return "2 dni mają sens.";
@@ -78,7 +82,7 @@ export function WeatherDial({ condition = "cloud", confidence = null, loading = 
           style={{ "--dial-target": `${DIAL_ANGLES[condition]}deg` }}
         />
       </div>
-      {confidence && <figcaption><span />pewność {confidence}</figcaption>}
+      {confidence && <figcaption className={confidence === "wysoka" ? "confidence-high" : "confidence-limited"}><span />pewność {confidence}</figcaption>}
     </figure>
   );
 }
@@ -157,13 +161,7 @@ function SourceSheet({ weather, onClose }) {
           </a>
         ))}
       </div>
-      {weather?.icm?.imageUrl && (
-        <a className="weather-icm-preview" href={weather.icm.pageUrl} target="_blank" rel="noreferrer">
-          <img src={weather.icm.imageUrl} alt="Aktualny meteorogram ICM UM 4 km dla Zatora" loading="lazy" />
-          <span>Otwórz pełny meteorogram ICM</span>
-        </a>
-      )}
-      <p className="weather-sheet-note">ICM opisuje trend całego dnia. Ostrzeżenie „ruszajcie do auta” opieramy na świeżo sprawdzonym Antistorm z najbliższego dostępnego punktu — to sygnał orientacyjny, nie gwarancja pogody dokładnie nad parkiem.</p>
+      <p className="weather-sheet-note">Trend dnia możesz dodatkowo sprawdzić w <a href="https://app.meteo.pl/" target="_blank" rel="noreferrer">Meteo ICM</a>. Nie wliczamy go do odczytów. Sygnał opadu na teraz pochodzi z Antistorm dla najbliższego dostępnego punktu, nie z pomiaru w parku.</p>
     </SheetFrame>
   );
 }
@@ -230,8 +228,15 @@ function VisitSheet({ assessment, onUseRecommendation, onClose }) {
   );
 }
 
-function alertPresentation(alert) {
+function alertPresentation(alert, inPark = true) {
   if (!alert) return { tone: "unknown", title: "Łączę alert opadowy", detail: "Antistorm jest sprawdzany niezależnie od prognozy dnia." };
+  if (!inPark && alert.state !== RAIN_ALERT_STATE.UNAVAILABLE) {
+    if (alert.state === RAIN_ALERT_STATE.SHELTER_NOW) return { tone: "watch", title: "Sygnał burzy w okolicy parku" };
+    if (alert.state === RAIN_ALERT_STATE.RAINING) return { tone: "watch", title: "Sygnał opadu w okolicy parku" };
+    if (Number.isFinite(alert.etaMinutes) && alert.etaMinutes <= 60) return {
+      tone: "watch", title: `${alert.hazard === "storm" ? "Możliwa burza" : "Możliwy opad"} za około ${alert.etaMinutes} min`,
+    };
+  }
   if (alert.state === RAIN_ALERT_STATE.SHELTER_NOW) {
     return {
       tone: "danger",
@@ -255,19 +260,20 @@ function alertPresentation(alert) {
   return { tone: "clear", title: "Brak bliskiego sygnału opadu", detail: "Świeży Antistorm nie pokazuje teraz wiarygodnego opadu ani burzy w oknie potrzebnym na dojście do auta." };
 }
 
-export function RainSafetyCard({ assessment, status = "ready", onRefresh, compact = false }) {
+export function RainSafetyCard({ assessment, status = "ready", onRefresh, compact = false, inPark = true }) {
   const alert = assessment?.rainAlert;
-  const presentation = alertPresentation(alert);
+  const presentation = alertPresentation(alert, inPark);
   const antistorm = alert?.evidence?.find((item) => item.source === "antistorm");
   const checking = status === "loading" || status === "refreshing";
   return (
     <section className={`rain-safety-card ${presentation.tone} ${compact ? "compact" : ""}`} role={presentation.tone === "danger" ? "alert" : "status"} aria-live={presentation.tone === "danger" ? "assertive" : "polite"} aria-label="Alert opadowy Antistorm">
       <div className="rain-safety-icon">{presentation.tone === "danger" ? <ShieldWarning size={24} weight="fill" /> : presentation.tone === "watch" ? <CloudLightning size={24} weight="fill" /> : <CloudRain size={24} weight="duotone" />}</div>
       <div className="rain-safety-copy">
-        <span>TERAZ • ANTISTORM</span>
+        <span>DZIŚ, TERAZ • ANTISTORM</span>
         <strong>{checking && !assessment ? "Sprawdzam najbliższy opad…" : presentation.title}</strong>
         {(!compact || presentation.tone === "danger") && <p>{presentation.detail}</p>}
-        <small>{antistorm?.station || "najbliższy punkt"} • {antistorm?.freshness?.checkedAt ? `sprawdzone ${formatFreshness(antistorm.freshness.checkedAt)}` : "brak świeżego odczytu"} • bufor do auta 30 min</small>
+        <small>{antistorm?.station || "najbliższy punkt"} • {antistorm?.freshness?.checkedAt ? `sprawdzone ${formatFreshness(antistorm.freshness.checkedAt)}` : "brak świeżego odczytu"}{inPark && " • bufor do auta ok. 30 min"}</small>
+        <small>To sytuacja teraz, nie prognoza na wybrany dzień. Alert odświeża się podczas używania aplikacji.</small>
       </div>
       {onRefresh && <button type="button" onClick={onRefresh} disabled={checking} aria-label="Odśwież alert opadowy"><ArrowClockwise className={checking ? "spin" : ""} size={19} weight="bold" /></button>}
     </section>
@@ -287,20 +293,21 @@ export function WeatherStart({
   damagedLink = false,
 }) {
   const [sheet, setSheet] = useState(null);
-  const preferredDayIndex = assessment?.visit?.selectedIndices?.[0]
+  const preferredDayIndex = status === "stale" ? 0 : assessment?.visit?.selectedIndices?.[0]
     ?? assessment?.days?.find((day) => Number.isFinite(day.recommendation?.score))?.index
     ?? 0;
   const [selectedIndex, setSelectedIndex] = useState(preferredDayIndex);
-  const dayChosenByUser = useRef(false);
+  const [dayChosenByUser, setDayChosenByUser] = useState(false);
 
   useEffect(() => {
     const selectedStillExists = assessment?.days?.some((day) => day.index === selectedIndex && day.dateKey);
-    if (!selectedStillExists || !dayChosenByUser.current) setSelectedIndex(preferredDayIndex);
-  }, [assessment, preferredDayIndex, selectedIndex]);
+    if (!selectedStillExists || !dayChosenByUser) setSelectedIndex(preferredDayIndex);
+  }, [assessment, preferredDayIndex, selectedIndex, dayChosenByUser]);
 
   const selectedDay = assessment?.days?.find((day) => day.index === selectedIndex) ?? assessment?.days?.[preferredDayIndex] ?? null;
-  const recommendation = selectedDay?.recommendation ?? null;
-  const visit = assessment?.visit ?? null;
+  const stale = status === "stale";
+  const recommendation = stale ? null : selectedDay?.recommendation ?? null;
+  const visit = stale ? null : assessment?.visit ?? null;
   const loading = !assessment && (status === "loading" || status === "refreshing");
   const refreshing = status === "refreshing";
   const tone = recommendation?.score == null ? "neutral" : recommendation.score >= 70 ? "go" : recommendation.score >= 45 ? "careful" : "stop";
@@ -309,13 +316,11 @@ export function WeatherStart({
   const bestWindow = recommendation?.bestWindow
     ? `${String(recommendation.bestWindow.start).padStart(2, "0")}:00–${String(recommendation.bestWindow.end).padStart(2, "0")}:00`
     : "brak";
-  const recommendedStart = visit?.selectedDateKeys?.[0] ?? selectedDay?.dateKey ?? null;
-  const recommendedCount = visit?.dayCount ?? 1;
-  const rainTone = alertPresentation(assessment?.rainAlert).tone;
+  const recommendedStart = dayChosenByUser ? selectedDay?.dateKey : visit?.selectedDateKeys?.[0] ?? selectedDay?.dateKey ?? null;
+  const recommendedCount = dayChosenByUser ? 1 : visit?.dayCount ?? 1;
   const sourceSummary = summarizeWeatherSources(weather);
   const analysisHours = `${String(PARK_HOURS.open).padStart(2, "0")}:00–${String(PARK_HOURS.close).padStart(2, "0")}:00`;
   const selectedParkDay = selectedDay?.park || parkDayForDate(parkCalendar, selectedDay?.dateKey);
-  const calendarFreshness = parkCalendarFreshness(parkCalendar);
   const hasOfficialHours = selectedParkDay.confirmed
     && selectedParkDay.state === "open"
     && selectedParkDay.opensAt
@@ -327,15 +332,22 @@ export function WeatherStart({
   const planningBlocked = selectedParkDay.state === "closed"
     || recommendedParkDay.state === "closed"
     || visit?.status === "park-closed";
+  const now = warsawMinutes();
+  const minutes = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+  const alternativeDate = planningBlocked && Object.keys(parkCalendar?.days || {}).sort().find((date) =>
+    date > (selectedDay?.dateKey || weather?.today) && parkDayForDate(parkCalendar, date).state === "open");
+  const inPark = selectedIndex === 0 && !planningBlocked && hasOfficialHours
+    && now >= minutes(selectedParkDay.opensAt) - 60 && now < minutes(selectedParkDay.closesAt);
+  const rainTone = alertPresentation(assessment?.rainAlert, inPark).tone;
   const scoredDayValues = (assessment?.days || [])
     .filter((day) => Number.isFinite(day.recommendation?.score))
     .map((day) => day.recommendation.score);
   const visitSummary = visit?.status === "park-closed"
     ? "Oficjalny kalendarz potwierdza zamknięcie"
     : scoredDayValues.length
-      ? `${scoredDayValues.join(" + ")} pkt • start ${formatVisitStart(recommendedStart)}`
+      ? `Porównanie prognoz • ${formatVisitStart(visit?.selectedDateKeys?.[0])}`
       : "Brak potwierdzonej rekomendacji terminu";
-  const weatherStatusLabel = refreshing
+  const weatherStatusLabel = selectedParkDay.state === "closed" ? "KALENDARZ" : refreshing
     ? "ODŚWIEŻAM"
     : status === "loading"
       ? "ŁĄCZĘ"
@@ -343,14 +355,14 @@ export function WeatherStart({
         ? "NIEAKTUALNE"
         : status === "error" || !sourceSummary.hasForecast
           ? "BRAK DANYCH"
-          : "SPRAWDZONE";
+          : recommendation?.confidence === "niska" ? "DANE CZĘŚCIOWE" : "PROGNOZA";
   const dayTabs = useMemo(() => [
     { label: "Dzisiaj", day: assessment?.days?.[0] },
     { label: "Jutro", day: assessment?.days?.[1] },
     { label: "Pojutrze", day: assessment?.days?.[2] },
   ], [assessment]);
 
-  const continueWith = (selection = visit) => {
+  const continueWith = (selection = null) => {
     const dayCount = selection?.dayCount ?? recommendedCount;
     const startDate = selection?.selectedDateKeys?.[0] ?? recommendedStart;
     if (parkDayForDate(parkCalendar, startDate).state === "closed") return;
@@ -366,7 +378,7 @@ export function WeatherStart({
             <img src={`${import.meta.env.BASE_URL}icon-192-v3.png`} alt="" width="45" height="45" />
             <div><p>PogodaPark</p><span>ENERGYLANDIA • ZATOR</span></div>
           </div>
-          <button className={`weather-live-pill ${refreshing ? "busy" : ""}`} type="button" onClick={onRefresh} disabled={refreshing}>
+          <button className={`weather-live-pill ${refreshing ? "busy" : ""} ${planningBlocked || status !== "ready" || recommendation?.confidence !== "wysoka" ? "limited" : ""}`} type="button" onClick={onRefresh} disabled={refreshing}>
             <span />{weatherStatusLabel}
           </button>
         </header>
@@ -375,36 +387,39 @@ export function WeatherStart({
 
         <nav className="weather-day-switch" aria-label="Dzień prognozy">
           {dayTabs.map(({ label, day }, index) => (
-            <button key={label} type="button" disabled={!day?.dateKey} className={selectedIndex === index ? "selected" : ""} aria-pressed={selectedIndex === index} onClick={() => { dayChosenByUser.current = true; setSelectedIndex(index); }}>{label}</button>
+            <button key={label} type="button" disabled={!day?.dateKey} className={selectedIndex === index ? "selected" : ""} aria-pressed={selectedIndex === index} onClick={() => { setDayChosenByUser(true); setSelectedIndex(index); }}>{label}</button>
           ))}
         </nav>
 
-        <section className="weather-decision" aria-live="polite">
+        {selectedParkDay.state !== "closed" && <VisitStatus parkDay={selectedParkDay} calendar={parkCalendar} loading={loading || parkCalendarStatus === "loading"} />}
+
+        {selectedParkDay.state === "closed" ? <section className="closed-decision" aria-live="polite">
+          <p className="eyebrow">{formatPolishDay(selectedDay.dateKey).toUpperCase()}</p>
+          <h1>Park jest zamknięty.</h1>
+          <p>Wybierzcie inny dzień. W planerze znajdziecie najbliższe potwierdzone terminy.</p>
+          <small>{selectedParkDay.freshness.label} · <a href={selectedParkDay.sourceUrl} target="_blank" rel="noreferrer">Oficjalny kalendarz</a></small>
+        </section> : <section className="weather-decision" aria-live="polite">
           <div className="weather-decision-heading">
             <div>
               <p className="eyebrow">{selectedDay?.dateKey ? `${formatPolishDay(selectedDay.dateKey).toUpperCase()} • ${selectedParkDay.state === "closed" ? "PARK ZAMKNIĘTY" : hasOfficialHours ? `PARK ${operatingHours}` : `ANALIZA ${analysisHours}`}` : "ZATOR • OCENA POGODY"}</p>
-              <h1>{loading ? "Czytam prognozy…" : recommendation?.headline || "Brak uczciwego werdyktu."}</h1>
+              <h1>{loading ? "Czytam prognozy…" : stale ? "Prognoza wymaga odświeżenia." : weatherHeadline({ ...selectedDay, park: selectedParkDay })}</h1>
             </div>
             <div className="weather-score" aria-label={`Ocena ${scoreText} na 100`}><strong>{scoreText}</strong><span>/100</span></div>
           </div>
-          <p className="weather-decision-lead">{recommendation ? <>Najlepsze okno <strong>{bestWindow}</strong>. {recommendation.reasons?.[0]}.</> : "Łączę ICM, DWD, MET Norway, Open-Meteo i Antistorm."}</p>
+          <p className="weather-decision-lead">{stale ? `Ostatni odczyt: ${formatFreshness(weather?.updatedAt)}. Nie oceniam na tej podstawie wyjazdu.` : recommendation?.bestWindow ? <>Okno pogodowe <strong>{bestWindow}</strong>. {recommendation.reasons?.[0]}.</> : recommendation?.reasons?.[0] || "Łączę DWD, MET Norway, Open-Meteo i Antistorm."}</p>
 
-          <WeatherDial condition={dialCondition(recommendation)} confidence={recommendation?.confidence} loading={loading || refreshing} animationKey={`${selectedDay?.dateKey || "loading"}-${weather?.updatedAt || status}`} />
+          {(loading || metrics) && <WeatherDial condition={dialCondition(recommendation)} confidence={recommendation?.confidence} loading={loading || refreshing} animationKey={`${selectedDay?.dateKey || "loading"}-${weather?.updatedAt || status}`} />}
 
           {metrics && (
             <div className="weather-metric-strip">
               <div><CloudRain size={20} weight="duotone" /><strong>{metrics.rainTotal.toFixed(1).replace(".", ",")} mm</strong><span>opad w oknie</span></div>
               <div><Wind size={20} weight="duotone" /><strong>{roundMetric(metrics.maxGust)} km/h</strong><span>porywy</span></div>
-              <div><Thermometer size={20} weight="duotone" /><strong>{roundMetric(metrics.minTemp)}–{roundMetric(metrics.maxTemp)}°</strong><span>temperatura</span></div>
+              <div><Thermometer size={20} weight="duotone" /><strong>{temperatureRange(metrics.minTemp, metrics.maxTemp)}</strong><span>temperatura</span></div>
             </div>
           )}
-        </section>
+        </section>}
 
-        {selectedParkDay.state === "closed" && <div className="weather-inline-warning" role="alert"><WarningCircle size={21} weight="fill" /><span>Oficjalny kalendarz potwierdza, że tego dnia Energylandia jest zamknięta. Wybierz inny termin.</span></div>}
-        {hasOfficialHours && <p className="weather-sheet-note">Oficjalne godziny tego dnia: {operatingHours} · {calendarFreshness.label}. <a href={selectedParkDay.sourceUrl || OFFICIAL_PARK_CALENDAR_URL} target="_blank" rel="noreferrer">Kalendarz Energylandii</a>.</p>}
-        {selectedParkDay.state === "unknown" && parkCalendarStatus !== "loading" && <p className="weather-sheet-note">Godziny otwarcia nie są potwierdzone; {analysisHours} to tylko założenie analizy. <a href={OFFICIAL_PARK_CALENDAR_URL} target="_blank" rel="noreferrer">Sprawdź oficjalny kalendarz</a>.</p>}
-
-        {visit && (
+        {visit && !planningBlocked && (
           <button className={`weather-trip-summary trip-${visit.status}`} type="button" onClick={() => setSheet("visit")}>
             <Ticket size={22} weight="duotone" aria-hidden="true" />
             <span><small>1, 2 CZY 3 DNI?</small><strong>{visitHeadline(visit)}</strong><em>{visitSummary}</em></span>
@@ -412,15 +427,15 @@ export function WeatherStart({
           </button>
         )}
 
-        {rainTone === "danger" && <RainSafetyCard assessment={assessment} status={status} onRefresh={onRefresh} compact />}
+        {rainTone === "danger" && !planningBlocked && <RainSafetyCard assessment={assessment} status={status} onRefresh={onRefresh} compact />}
 
-        {(status === "error" || status === "stale") && <div className="weather-inline-warning" role="status"><WarningCircle size={21} weight="fill" /><span>{status === "stale" ? "Pokazujemy ostatnią udaną prognozę. Odśwież przed decyzją o zakupie." : "Nie udało się pobrać prognozy. Trasę nadal możesz ułożyć, ale liczby dni nie wybieraj na ślepo."}</span></div>}
+        {(status === "error" || status === "stale") && <div className="weather-inline-warning" role="status"><WarningCircle size={21} weight="fill" /><span>{status === "stale" ? "Nie udało się pobrać nowej prognozy. Odśwież przed decyzją o zakupie." : "Nie udało się pobrać prognozy. Trasę nadal możesz ułożyć, ale liczby dni nie wybieraj na ślepo."}</span></div>}
 
-        <button className="weather-continue" type="button" disabled={planningBlocked} onClick={() => continueWith()}>
-          <span><strong>{planningBlocked ? "Wybierz otwarty dzień" : "Ułóż trasę"}</strong><small>{planningBlocked ? "W oficjalnie zamkniętym parku nie układamy trasy." : `${recommendedCount} ${recommendedCount === 1 ? "dzień" : "dni"} od ${formatVisitStart(recommendedStart)} — zmienisz to w ankiecie`}</small></span>
+        <button className="weather-continue" type="button" onClick={() => planningBlocked ? onContinue({ dayCount: 1, startDate: alternativeDate || selectedDay?.dateKey }) : continueWith()}>
+          <span><strong>{planningBlocked ? "Wybierz inny termin" : hasOfficialHours ? "Ułóż trasę" : "Przygotuj szkic trasy"}</strong><small>{planningBlocked ? "Wybierzesz datę w kalendarzu planera." : `${recommendedCount} ${recommendedCount === 1 ? "dzień" : "dni"} od ${formatVisitStart(recommendedStart)} — zmienisz to w ankiecie`}</small></span>
           <ArrowRight size={22} weight="bold" />
         </button>
-        {rainTone !== "danger" && <RainSafetyCard assessment={assessment} status={status} onRefresh={onRefresh} compact />}
+        {(rainTone !== "danger" || planningBlocked) && <RainSafetyCard assessment={assessment} status={status} onRefresh={onRefresh} inPark={inPark} compact />}
 
         <div className="weather-action-row">
           <button type="button" onClick={() => setSheet("hours")} disabled={!recommendation?.hours?.length}><Clock size={20} weight="bold" /> Godziny</button>
@@ -430,12 +445,12 @@ export function WeatherStart({
 
         <button className="weather-source-summary" type="button" onClick={() => setSheet("sources")} disabled={!weather?.sources?.length}>
           <Database size={19} weight="duotone" aria-hidden="true" />
-          <span><strong>{sourceSummary.totalCount ? `${sourceSummary.availableCount}/${sourceSummary.totalCount} źródeł dostępnych` : "Łączę źródła pogody"}</strong><small>{sourceSummary.totalCount ? `Modele godzinowe: ${sourceSummary.numericSourceCount}/3 • Antistorm: ${sourceSummary.hasNowcast ? "dostępny" : "brak danych"}` : "ICM • Antistorm • DWD + 2 modele"}</small></span>
+          <span><strong>{sourceSummary.totalCount ? `${sourceSummary.availableCount}/${sourceSummary.totalCount} źródeł dostępnych` : "Łączę źródła pogody"}</strong><small>{sourceSummary.totalCount ? `Modele godzinowe: ${sourceSummary.numericSourceCount}/3 • Antistorm: ${sourceSummary.hasNowcast ? "dostępny" : "brak danych"}` : "Antistorm • DWD + 2 modele"}</small></span>
           <span>{formatFreshness(sourceSummary.checkedAt)}</span>
           <CaretRight size={18} aria-hidden="true" />
         </button>
 
-        <footer className="weather-start-footer"><Info size={15} aria-hidden="true" /><p>Nieoficjalna rekomendacja pogodowa. {hasOfficialHours ? `Godziny ${operatingHours} potwierdza oficjalny kalendarz.` : `Godziny ${analysisHours} są wyłącznie założeniem analizy.`} <a href={selectedParkDay.sourceUrl || OFFICIAL_PARK_CALENDAR_URL} target="_blank" rel="noreferrer">Sprawdź kalendarz</a>. Burze i silny wiatr mogą czasowo wyłączyć atrakcje.</p></footer>
+        {selectedParkDay.state !== "closed" && <footer className="weather-start-footer"><Info size={15} aria-hidden="true" /><p>Nieoficjalna rekomendacja pogodowa. {hasOfficialHours ? `Godziny ${operatingHours} potwierdza oficjalny kalendarz.` : `Godziny ${analysisHours} są wyłącznie założeniem analizy.`} <a href={selectedParkDay.sourceUrl || OFFICIAL_PARK_CALENDAR_URL} target="_blank" rel="noreferrer">Sprawdź kalendarz</a>. Burze i silny wiatr mogą czasowo wyłączyć atrakcje.</p></footer>}
         {onBack && <button className="weather-change-path" type="button" onClick={onBack}><ArrowLeft size={16} weight="bold" /> Wróć do wyboru startu</button>}
       </div>
 

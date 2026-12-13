@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildUniversalPlan, formatPlanTime, validatePlanSafety } from "../src/planner.js";
-import { overlayShowsOnPlan } from "../src/showPlanner.js";
+import { overlayShowsOnPlan, updateShowLayer } from "../src/showPlanner.js";
 
 function profile(overrides = {}) {
   return {
@@ -62,6 +62,25 @@ test("świeży pokaz wchodzi wyłącznie w końcowy bufor, bez usuwania atrakcji
   assert.ok(finalFlex.endMin - finalFlex.startMin >= 60);
   assert.equal(finalFlex.unplannedUntil ?? finalFlex.endMin, 20 * 60);
   assert.equal(validatePlanSafety(withShow).valid, true);
+});
+
+test("odświeżanie i ukrywanie pokazów zachowuje kolejność, obiad, zapas i koniec dnia", () => {
+  const base = buildUniversalPlan(profile());
+  const now = Date.parse("2026-07-14T10:30:00Z");
+  const data = scheduleFor(base);
+  const visible = updateShowLayer(base, data, { now });
+  const refreshed = updateShowLayer(visible, data, { now });
+  assert.deepEqual(refreshed.days, visible.days);
+  assert.equal(visible.days[0].steps.at(-2).kind, "show");
+  for (const result of [updateShowLayer(visible, data, { now, includeShows: false }),
+    updateShowLayer(visible, data, { now: now + 86_400_000 })]) {
+    const steps = result.days[0].steps;
+    assert.deepEqual(steps.slice(0, -1), base.days[0].steps.slice(0, -1));
+    for (const key of ["startMin", "endMin", "backupAttractionIds", "unplannedUntil"]) {
+      assert.deepEqual(steps.at(-1)[key], base.days[0].steps.at(-1)[key]);
+    }
+    assert.equal(validatePlanSafety(result).valid, true);
+  }
 });
 
 test("nieświeży terminarz nie udaje bezpiecznego wpisu do planu", () => {

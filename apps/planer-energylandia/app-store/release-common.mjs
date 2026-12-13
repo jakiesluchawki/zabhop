@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { api, bundleId, findApp } from './asc.mjs';
 
 export const APP_ID = '6808553115';
-export const VERSION_ID = '2488c837-248f-4e10-93c7-ac250b04c5a7';
-export const VERSION = '1.0';
+export const VERSION_ID = 'f95d6b82-5903-4d08-accb-f09bcb792f29';
+export const VERSION = '1.1';
 export const LOCALE = 'pl';
 export const DISPLAY_TYPES = ['APP_IPHONE_67', 'APP_IPAD_PRO_3GEN_129'];
 

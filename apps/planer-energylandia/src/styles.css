@@ -46,7 +46,6 @@
 html { background: var(--rose-light); }
 html, body, #root { width: 100%; min-height: 100%; margin: 0; }
 body {
-  min-width: 320px;
   background:
     linear-gradient(rgba(248, 232, 227, .91), rgba(248, 232, 227, .91)),
     url("/assets/felt-paper.jpg") center / 720px auto repeat;
@@ -107,6 +106,13 @@ h1, h2 { font-family: "Romie", Georgia, serif; font-weight: 400; }
 .entry-brand p { margin: 0; font-family: "Romie", Georgia, serif; font-size: 23px; line-height: .92; letter-spacing: -.035em; }
 .entry-brand div span { display: block; margin-top: 4px; font-size: 8px; line-height: 1.2; letter-spacing: .11em; font-weight: 700; }
 .entry-brand > span { font-size: 8px; letter-spacing: .14em; font-weight: 700; opacity: .72; }
+.entry-store { display: inline-flex; gap: 3px; align-items: center; min-height: 44px; color: #6130c4; font-size: 13px; font-weight: 700; text-underline-offset: 3px; }
+.entry-store:focus-visible { outline: 3px solid var(--violet); outline-offset: 3px; border-radius: 4px; }
+@media (max-width: 370px) {
+  .entry-brand:has(.entry-store) { grid-template-columns: 35px minmax(0,1fr) auto; gap: 6px; }
+  .entry-brand:has(.entry-store) > img { width: 35px; height: 35px; }
+  .entry-brand:has(.entry-store) div span { font-size: 8px; letter-spacing: 0; }
+}
 .entry-intro { align-self: center; padding-top: 2px; }
 .entry-intro .eyebrow { margin-bottom: 5px; }
 .entry-intro h1 { margin: 0; font-size: clamp(39px, 11vw, 49px); line-height: .9; letter-spacing: -.04em; }
@@ -475,8 +481,7 @@ h1, h2 { font-family: "Romie", Georgia, serif; font-weight: 400; }
 .hero-location-button strong { font-size: 11px; line-height: 1.2; }
 .hero-location-button small { margin-top: 2px; color: rgba(66,63,35,.78); font-size: 9px; line-height: 1.3; }
 .hero-next-button { width: fit-content; max-width: 100%; min-height: 44px; margin-top: 10px; border: 1px solid rgba(116,66,217,.42); border-radius: 13px; padding: 9px 12px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; color: var(--paper); background: var(--violet); box-shadow: 0 9px 22px rgba(116,66,217,.18); font-size: 11px; line-height: 1.3; text-align: left; font-weight: 700; }
-.day-tabs { margin: 13px 0; padding: 2px 2px 5px; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(100px, 1fr); gap: 7px; overflow-x: auto; overscroll-behavior-inline: contain; scroll-snap-type: inline proximity; scrollbar-width: none; }
-.day-tabs::-webkit-scrollbar { display: none; }
+.day-tabs { margin: 13px 0; padding: 2px; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 7px; overflow-wrap: anywhere; }
 .day-tabs button { min-height: 52px; border: 1px solid var(--line); border-radius: 14px; padding: 8px; scroll-snap-align: start; background: rgba(255,248,240,.58); font-size: 11px; font-weight: 700; }
 .day-tabs button small { display: block; margin-top: 3px; font-size: 10px; line-height: 1.25; font-weight: 400; color: rgba(66,63,35,.82); }
 .day-tabs button.selected { color: var(--paper); border-color: var(--violet); background: var(--violet); }
@@ -954,7 +959,7 @@ h1, h2 { font-family: "Romie", Georgia, serif; font-weight: 400; }
   .weather-decision-heading { grid-template-columns: minmax(0,1fr); align-items: start; }
   .weather-score { justify-self: start; justify-content: flex-start; padding-bottom: 0; }
   .weather-metric-strip strong { font-size: 13px; }
-  .day-tabs { padding-right: 20px; grid-auto-columns: minmax(102px,1fr); -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 22px), transparent 100%); mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 22px), transparent 100%); }
+  .day-tabs button { padding: 6px 3px; }
   .timeline-section { padding-inline: 10px; }
   .timeline::before { left: 52px; }
   .timeline-ride { grid-template-columns: 38px minmax(0,1fr) 46px; column-gap: 6px; }
@@ -979,3 +984,118 @@ h1, h2 { font-family: "Romie", Georgia, serif; font-weight: 400; }
 @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes illustrationIn { from { opacity: 0; transform: translateY(7px) scale(.99); } }
 @keyframes sheetUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
+
+/* December: evidence first, a practical next stop and room for larger screens.
+   Keep the felt dial artwork and all pointer keyframes untouched. */
+.visit-status { margin-top: 12px; padding: 12px; display: flex; align-items: flex-start; gap: 9px; border: 1px solid var(--soft-line); border-radius: 15px; background: rgba(255,248,240,.78); }
+.visit-status > svg { flex: 0 0 auto; margin-top: 1px; }
+.visit-status > div { min-width: 0; }
+.visit-status strong { font-size: 13px; line-height: 1.3; }
+.visit-status p { margin: 5px 0; font-size: 12px; line-height: 1.4; }
+.visit-status small { display: block; font-size: 10px; line-height: 1.4; }
+.visit-status a { color: inherit; text-underline-offset: 3px; }
+.visit-status.warning { border-color: rgba(144,112,39,.32); background: rgba(247,236,193,.58); }
+.visit-status.confirmed > svg { color: var(--green); }
+.visit-status.quiet { background: rgba(232,220,248,.4); }
+.weather-live-pill.limited > span, .weather-start-dial .confidence-limited span { background: #98771f; }
+.confirmed-date-options { margin: 10px 0; }
+.confirmed-date-options p { margin: 0 0 6px; font-size: 11px; }
+.confirmed-date-options > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.confirmed-date-options button { min-height: 44px; padding: 8px 11px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); font-size: 12px; }
+.confirmed-date-options button[aria-pressed="true"] { color: var(--paper); background: var(--olive); }
+.plan-hero > .next-queue { margin: 12px 0 0; padding: 8px 0; border-top: 1px solid var(--soft-line); font-size: 12px; line-height: 1.4; font-weight: 400; letter-spacing: 0; }
+.next-queue.closed, .ride-queue.closed { color: #85463c; }
+.replace-button:disabled, .split-replace:disabled { visibility: hidden; }
+.next-stop-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.next-stop-actions button { min-height: 44px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; display: flex; gap: 7px; align-items: center; background: rgba(255,248,240,.8); font-size: 12px; }
+.next-stop-actions button:first-child { color: var(--green); }
+.undo-last { min-height: 44px; align-self: flex-start; background: transparent; padding: 8px 0; border: 0; font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
+.next-group { font-size: 13px; margin-bottom: 10px; }
+.closed-decision { margin: 20px 0; padding: 22px 18px; border-radius: 20px; background: #f7ecc1; }
+.closed-decision h1 { margin: 0 0 12px; font-size: clamp(36px, 9vw, 52px); line-height: .96; }
+.closed-decision p:not(.eyebrow) { font-size: 15px; line-height: 1.45; }
+.closed-decision small { font-size: 12px; }
+.closed-decision a { color: inherit; text-underline-offset: 3px; }
+.weather-day-switch button, .weather-live-pill { min-height: 44px; }
+.weather-day-switch button { font-size: 13px; }
+.plan-hero > p:first-child { margin-bottom: 15px; }
+.plan-hero > .location-message { letter-spacing: 0; font-size: 13px; margin: 6px 0; }
+.plan-hero > span { margin-top: 12px; font-size: 13px; }
+.next-stop-actions button { flex: 1 1 120px; justify-content: center; font-weight: 700; }
+.next-stop-actions svg { flex: 0 0 auto; }
+.hero-next-button { font-size: 14px; width: 100%; }
+.plan-topbar > div:first-child { min-width: 0; }
+.plan-topbar h1 { font-size: clamp(26px, 7.7vw, 40px); overflow-wrap: anywhere; }
+.plan-topbar-actions { flex-shrink: 0; }
+.plan-topbar-actions button { max-width: 88px; font-size: 11px; }
+@media screen and (max-width: 719px) {
+  .entry-material { grid-template-rows: auto auto auto auto; align-content: space-between; gap: 14px; }
+  .entry-intro h1 { line-height: .98; }
+  .entry-intro > p:not(.eyebrow) { font-size: 14px; line-height: 1.42; margin-block: 12px 16px; }
+  .entry-illustration { height: min(28dvh, 60vw, 260px); }
+  .entry-path strong { font-size: 14px; }
+  .entry-path small, .entry-material > footer { font-size: 11px; opacity: 1; }
+  .entry-path { min-height: 64px; }
+  .entry-paths { gap: 10px; }
+  .plan-hero { padding: 17px; }
+  .plan-hero h2 { font-size: clamp(32px, 9vw, 40px); line-height: .98; }
+  .entry-material:has(.entry-resume) .entry-illustration { height: min(21dvh, 50vw); }
+  .entry-resume { font-size: 13px; }
+}
+@media screen and (max-height: 740px) and (max-width: 719px) {
+  .entry-illustration { height: 17dvh; }
+  .entry-material { gap: 9px; }
+  .entry-path { min-height: 54px; }
+}
+@media screen and (max-width: 370px) {
+  .entry-intro h1 { font-size: clamp(29px, 9.6vw, 34px); }
+  .entry-path { padding-inline: 10px; gap: 7px; }
+  .entry-path strong { font-size: 13px; }
+  .entry-intro > p:not(.eyebrow) { margin-block: 9px; font-size: 13px; }
+  .entry-intro, .entry-paths, .entry-path span { min-width: 0; }
+  .plan-topbar-actions button { max-width: none; }
+}
+.ride-queue { display: block; margin: 6px 0; font-size: 11px; line-height: 1.35; }
+.ride-queue.live { color: #356642; }
+.timeline-ride.is-next .ride-content { border-color: rgba(116,66,217,.55); background: rgba(232,220,248,.23); }
+.ride-content p { display: block; overflow: visible; -webkit-line-clamp: unset; }
+.map-view-actions { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 9px; align-items: center; }
+.map-view-actions button, .map-view-actions a { min-height: 44px; padding: 10px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); color: var(--olive); font-size: 11px; font-weight: 700; }
+.map-view-actions a { margin-left: auto; text-decoration: none; }
+.map-reading-note, .map-load-warning { margin: 9px 0 0; font-size: 11px; line-height: 1.4; }
+.map-load-warning { color: #85463c; }
+.planner-marker--next { outline: 3px solid var(--violet); outline-offset: 2px; }
+
+@media screen and (min-width: 720px) {
+  .entry-shell { width: min(100%, 980px); padding: 28px; min-height: 100dvh; display: flex; flex-direction: column; justify-content: center; }
+  .entry-material { min-height: 0; padding: 28px; grid-template-columns: minmax(0,1.2fr) minmax(0,1fr); grid-template-rows: auto auto auto; gap: 28px 34px; }
+  .entry-brand { grid-column: 1 / -1; padding-bottom: 18px; }
+  .entry-intro { padding: 0; }
+  .entry-intro h1 { font-size: clamp(42px,4.7vw,58px); line-height: .96; }
+  .entry-intro > p:not(.eyebrow) { margin: 16px 0; font-size: 15px; line-height: 1.5; }
+  .entry-illustration { height: 205px; }
+  .entry-paths { align-self: center; gap: 12px; }
+  .entry-path { min-height: 92px; padding: 16px; }
+  .entry-path strong { font-size: 16px; }
+  .entry-path small { font-size: 12px; }
+  .entry-material > footer { grid-column: 1 / -1; font-size: 11px; border-top: 1px solid var(--soft-line); padding-top: 18px; text-align: left; }
+  .weather-start { width: min(100%, 820px); padding: 28px; }
+  .weather-start-scroll { min-height: 0; padding: 25px; }
+  .weather-decision { display: grid; grid-template-columns: minmax(0,1fr) 238px; column-gap: 26px; align-items: start; }
+  .weather-decision-heading { grid-column: 1; grid-row: 1; }
+  .weather-decision-heading h1 { max-width: none; font-size: 43px; }
+  .weather-decision-lead { grid-column: 1; grid-row: 2; font-size: 15px; }
+  .weather-start-dial { grid-column: 2; grid-row: 1 / 4; width: 238px; margin: 0; }
+  .weather-metric-strip { grid-column: 1 / -1; margin-top: 18px; }
+  .weather-continue { min-height: 66px; }
+  .weather-continue small { font-size: 12px; }
+  .plan-shell { width: min(100%, 1000px); }
+  .plan-map-card .planner-map { height: 420px; }
+  .plan-hero { padding: 28px; min-height: 0; }
+  .plan-hero > p:first-child { margin-bottom: 18px; }
+  .plan-hero h2 { font-size: 52px; }
+  .timeline-ride { grid-template-columns: 58px minmax(0,1fr) 50px; }
+  .ride-content { padding: 16px; grid-template-columns: 36px minmax(0,1fr) 18px; gap: 15px; }
+  .ride-content h3 { font-size: 18px; }
+  .ride-content p, .ride-queue { font-size: 13px; }
+}

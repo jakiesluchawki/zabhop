@@ -1,7 +1,7 @@
 import { chooseRecommendation } from "./decision.js";
 import { parkDayForDate } from "./parkCalendar.js";
 import { evaluateRainAlert } from "./rainAlert.js";
-import { nextLocalHour } from "./weather.js";
+import { dayKey, nextLocalHour, warsawMinutes } from "./weather.js";
 
 const DEFAULT_THRESHOLDS = Object.freeze({
   twoDayMinimum: 50,
@@ -40,6 +40,7 @@ function describeWindow(days) {
 function candidate(days, startIndex, length) {
   const selected = days.slice(startIndex, startIndex + length);
   if (selected.length !== length) return null;
+  if (selected.some((day) => day?.park?.state === "closed")) return null;
   const scores = selected.map(finiteScore);
   if (scores.some((score) => score == null)) return null;
   return {
@@ -264,7 +265,10 @@ export function assessThreeDayWeather(weather, options = {}) {
       earliestStart: index === 0 ? Math.max(parkOpen, nextLocalHour(safeNow)) : parkOpen,
       icmAvailable,
       numericSourceCount,
-      applyAntistorm: index === 0,
+      // Today's local nowcast still has its own live card. A shower at night
+      // must not lower a score for a park that opens many hours from now.
+      applyAntistorm: index === 0 && dateKey === dayKey(safeNow)
+        && warsawMinutes(safeNow) >= (openingMinutes ?? parkOpen * 60) - 60,
       antistorm: index === 0 ? weather?.antistorm : null,
       now: safeNow,
     });
@@ -280,9 +284,15 @@ export function assessThreeDayWeather(weather, options = {}) {
     carWalkMinutes: options.carWalkMinutes ?? 30,
   });
 
+  const visit = recommendVisitLength(days, options);
+  const calendarConfirmed = visit.selectedIndices.length > 0
+    && visit.selectedIndices.every((index) => days[index]?.park?.confirmed && days[index].park.state === "open");
+  if (!calendarConfirmed && visit.dayCount) {
+    visit.warnings = [...visit.warnings, "To porównanie pogody, nie potwierdzenie otwarcia parku. Sprawdź kalendarz przed rezerwacją."];
+  }
   return {
     days,
-    visit: recommendVisitLength(days, options),
+    visit: { ...visit, calendarConfirmed },
     rainAlert,
     sources: weather?.sources || [],
     updatedAt: weather?.updatedAt || null,

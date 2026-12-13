@@ -53,11 +53,13 @@ test("brak wszystkich modeli nie udaje świeżej ani kompletnej prognozy", async
   assert.equal(summarizeWeatherSources(weather).hasForecast, false);
 });
 
-test("jeden działający model i nowcast są oznaczane bez wymyślania pięciu źródeł", async (t) => {
+test("jeden działający model i nowcast — bez próby pobrania starej strony ICM", async (t) => {
+  const requests = [];
   const originalFetch = globalThis.fetch;
   const { today } = todayAndTomorrow();
   globalThis.fetch = async (input) => {
     const url = String(input);
+    requests.push(url);
     if (url.includes("api.open-meteo.com")) {
       return {
         ok: true,
@@ -93,7 +95,9 @@ test("jeden działający model i nowcast są oznaczane bez wymyślania pięciu �
   assert.ok(Number.isFinite(Date.parse(weather.updatedAt)));
   assert.equal(weather.days[today].some((hour) => hour.hour === 21), true);
   assert.equal(summary.availableCount, 2);
-  assert.equal(summary.totalCount, 5);
+  assert.equal(summary.totalCount, 4);
+  assert.equal(requests.length, 4);
+  assert.ok(requests.every((url) => !url.includes("meteo.pl")));
   assert.equal(summary.hasForecast, true);
   assert.equal(summary.hasNowcast, true);
 });
