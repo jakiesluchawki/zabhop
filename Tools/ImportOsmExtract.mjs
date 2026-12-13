@@ -3,12 +3,25 @@ import fs from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { detectChain } from "./RefreshOtherStores.mjs";
+import { groceryChain } from "./RefreshOtherStores.mjs";
+import { CatalogSourceError, osmTimestamp, readSource } from "./catalog-quality.mjs";
 
-export async function resolveExtractDownload(fetchImplementation = fetch) {
+export async function resolveExtractDownload(fetchImplementation = fetch, sleep = ms => new Promise(resolve => setTimeout(resolve, ms))) {
   let url = new URL("https://download.geofabrik.de/europe/poland/poland-latest.osm.pbf");
   for (let redirects = 0; redirects < 4; redirects += 1) {
-    const response = await fetchImplementation(url, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(30_000) });
+    let response;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        response = await readSource(() => fetchImplementation(url, {
+          method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(20_000)
+        }));
+        if (![408, 429, 500, 502, 503, 504].includes(response.status)) break;
+        throw new CatalogSourceError("network", "Extract HEAD returned HTTP " + response.status);
+      } catch (error) {
+        if (!(error instanceof CatalogSourceError) || attempt === 2) throw error;
+        await sleep(attempt === 0 ? 5_000 : 15_000);
+      }
+    }
     if (response.ok) return url.toString();
     if (![301, 302, 303, 307, 308].includes(response.status)) throw new Error(`Extract HEAD returned HTTP ${response.status}`);
     const location = response.headers.get("location");
@@ -28,11 +41,7 @@ export async function resolveExtractDownload(fetchImplementation = fetch) {
 }
 
 export function validateExtractTime(value, now = Date.now()) {
-  const timestamp = Date.parse(value);
-  if (!Number.isFinite(timestamp) || timestamp > now + 5 * 60_000 || now - timestamp > 72 * 3_600_000) {
-    throw new Error("Refusing missing, future or stale OSM extract timestamp");
-  }
-  return new Date(timestamp).toISOString();
+  return new Date(osmTimestamp(value, now)).toISOString();
 }
 
 function bounds(coordinates) {
@@ -86,7 +95,7 @@ export function countryContains(geometry) {
 
 export function featureToElement(feature) {
   const tags = feature?.properties;
-  if (!tags?.shop || !detectChain(tags)) return null;
+  if (!groceryChain(tags)) return null;
   const type = tags["@type"], id = tags["@id"];
   if (!["node", "way", "relation"].includes(type) || !Number.isSafeInteger(id) || id <= 0) {
     throw new Error("Invalid OSM identity in extract");
@@ -147,13 +156,19 @@ export async function* readFeatures(filename) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  if (process.argv[2] === "--resolve-download") {
-    console.log(await resolveExtractDownload());
-  } else {
-  const [input, timestamp, output] = process.argv.slice(2);
-  if (!input || !timestamp || !output) throw new Error("Usage: ImportOsmExtract.mjs input.geojsonseq timestamp output.json");
-  const snapshot = await snapshotFromFeatures(readFeatures(input), timestamp);
-  fs.writeFileSync(output, JSON.stringify(snapshot));
-  console.log(JSON.stringify({ source: "Geofabrik Poland daily extract", snapshotAt: timestamp, elements: snapshot.elements.length }));
+  try {
+    if (process.argv[2] === "--resolve-download") {
+      console.log(await resolveExtractDownload());
+    } else {
+      const [input, timestamp, output] = process.argv.slice(2);
+      if (!input || !timestamp || !output) throw new Error("Usage: ImportOsmExtract.mjs input.geojsonseq timestamp output.json");
+      const snapshot = await snapshotFromFeatures(readFeatures(input), timestamp);
+      fs.writeFileSync(output, JSON.stringify(snapshot));
+      console.log(JSON.stringify({ source: "Geofabrik Poland daily extract", snapshotAt: timestamp, elements: snapshot.elements.length }));
+    }
+  } catch (error) {
+    if (!(error instanceof CatalogSourceError)) throw error;
+    console.error(error.message);
+    process.exitCode = error.kind === "network" ? 75 : 65;
   }
 }

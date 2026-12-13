@@ -3,11 +3,68 @@ import test from "node:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { countryContains, featureToElement, readFeatures, resolveExtractDownload, snapshotFromFeatures, validateExtractTime } from "./ImportOsmExtract.mjs";
 import { catalogFromSnapshot } from "./RefreshOtherStores.mjs";
 
 const timestamp = "2026-12-06T00:00:00Z";
 const now = Date.parse("2026-12-06T15:00:00Z");
+
+test("the extract script resumes a dropped transfer, classifies outages and refuses bad checksums", t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "zabhop-transfer-"));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const script = fileURLToPath(new URL("./RefreshOtherStoresFromExtract.sh", import.meta.url));
+  // Exercise the real shell, checksum tool, exit codes and cleanup without
+  // fetching gigabytes. The stubbed network returns "abc" in two pieces.
+  const run = scenario => spawnSync("bash", ["-c", `
+    sleep() { :; }
+    node() {
+      if [[ "$2" == "--resolve-download" ]]; then echo "https://download.geofabrik.de/test"; fi
+    }
+    osmium() { echo "reached osmium" >&2; }
+    curl() {
+      local target
+      [[ "$*" == *"--continue-at -"* ]] || return 2
+      while [[ "$1" != "--output" ]]; do shift; done
+      target="$2"
+      if [[ "$target" == *.md5 ]]; then
+        echo "900150983cd24fb0d6963f7d28e17f72" > "$target"
+        echo 200
+      elif [[ "$SCENARIO" == "down" ]]; then echo 503; return 22
+      elif [[ "$SCENARIO" == "redirect" ]]; then echo 301; return 47
+      elif [[ "$SCENARIO" == "bad" ]]; then echo "wrong" > "$target"; echo 200
+      elif [[ ! -s "$target" ]]; then printf a > "$target"; echo 200; return 18
+      else printf bc >> "$target"; echo 206
+      fi
+    }
+    source "$0"
+  `, script], { env: { ...process.env, RUNNER_TEMP: directory, SCENARIO: scenario }, encoding: "utf8", timeout: 5000 });
+  const recovered = run("resume");
+  assert.equal(recovered.status, 0, recovered.stderr);
+  assert.match(recovered.stderr, /reached osmium/);
+  for (const [scenario, code] of [["down", 75], ["redirect", 1], ["bad", 1]]) {
+    const result = run(scenario);
+    assert.equal(result.status, code, result.stderr);
+    assert.doesNotMatch(result.stderr, /reached osmium/);
+  }
+  assert.deepEqual(fs.readdirSync(directory), []);
+});
+
+test("retries a transient HEAD failure, never an unsafe redirect", async () => {
+  const waits = [];
+  let requests = 0;
+  const url = await resolveExtractDownload(async () => {
+    requests++;
+    if (requests === 1) throw new DOMException("timeout", "TimeoutError");
+    if (requests === 2) return new Response(null, { status: 503 });
+    return new Response(null, { status: 200 });
+  }, ms => waits.push(ms));
+  assert.match(url, /poland-latest\.osm\.pbf$/);
+  assert.deepEqual(waits, [5000, 15000]);
+  await assert.rejects(resolveExtractDownload(async () => new Response(null, { status: 502 }), () => {}),
+    { kind: "network" });
+});
 
 test("pins the dated extract over HTTPS without accepting foreign redirects", async () => {
   const calls = [];
@@ -88,13 +145,13 @@ test("deduplicates line and polygon representations and removes shops outside Po
 test("extract feeds reuse existing count, per-chain and hours validation", async () => {
   const shops = Array.from({ length: 10_020 }, (_, i) => shop(i + 1));
   const snapshot = await snapshotFromFeatures([boundary, ...shops], timestamp, now);
-  const { rows } = catalogFromSnapshot(snapshot, []);
+  const { rows } = catalogFromSnapshot(snapshot, [], now);
   assert.equal(rows.length, 10_020);
   assert.equal(rows[0].id, "osm-n-1");
   assert.equal(rows[0].hours[0], "360-1320");
-  assert.throws(() => catalogFromSnapshot({ ...snapshot, elements: snapshot.elements.slice(0, 100) }, rows), /suspicious/);
+  assert.throws(() => catalogFromSnapshot({ ...snapshot, elements: snapshot.elements.slice(0, 100) }, rows, now), /suspicious/);
   const previous = rows.map((row) => ({ ...row, chain: "Lidl" }));
-  assert.throws(() => catalogFromSnapshot(snapshot, previous), /Lidl/);
+  assert.throws(() => catalogFromSnapshot(snapshot, previous, now), /Lidl/);
 });
 
 test("reads Osmium RFC8142 record separators and fails on truncated JSON", async (t) => {

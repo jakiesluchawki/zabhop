@@ -1,3 +1,5 @@
+import { CatalogSourceError, checkOfficialCoverage, readSource, sourceVersion } from "./catalog-quality.mjs";
+
 export const officialURL = "https://www.zabka.pl/app/uploads/locator-store-data.json";
 const retryableStatuses = new Set([403, 408, 425, 429, 500, 502, 503, 504]);
 const flag = (value) => typeof value === "string" ? value.trim().toLowerCase() : value;
@@ -6,11 +8,13 @@ const isFalse = (value) => flag(value) === false || flag(value) === "false";
 const cleanAddress = (value) => String(value || "")
   .replace(/<br\s*\/?\s*>/gi, " ").replace(/\s+/g, " ").trim();
 
-export function buildOfficialCatalog(official, { previousCount, normalizeHours }) {
-  if (!Array.isArray(official)) throw new Error("Official Żabka feed is not an array");
+export function buildOfficialCatalog(official, { previousRows, previousCount = previousRows?.length, normalizeHours }) {
+  if (!Array.isArray(official)) throw new CatalogSourceError("schema", "Official Żabka feed is not an array");
   const stats = { sourceRows: official.length, candidateRows: 0, previousCount,
     legacyRows: 0, locatorRows: 0, excludedRows: 0, duplicateRows: 0, conflictingHours: 0 };
-  const reject = (reason) => { throw new Error(`${reason}; ${JSON.stringify(stats)}`); };
+  const reject = (reason, kind = "schema") => {
+    throw new CatalogSourceError(kind, `${reason}; ${JSON.stringify(stats)}`);
+  };
   const byId = new Map();
   for (const store of official) {
     if (!store || typeof store !== "object" || Array.isArray(store)) reject("Unrecognized Żabka record schema");
@@ -25,6 +29,11 @@ export function buildOfficialCatalog(official, { previousCount, normalizeHours }
     const legacy = typeof store.storeId === "string" && isTrue(store.active);
     if (!locator && !legacy) reject("Unrecognized Żabka record schema");
     if (store.active !== undefined && !isTrue(store.active)) reject("Unrecognized Żabka active flag");
+    if (store.isVisible !== undefined && !isTrue(store.isVisible)) reject("Unrecognized Żabka visibility flag");
+    if (store.locatorPlanned !== undefined && !isFalse(store.locatorPlanned)) reject("Unrecognized Żabka planned flag");
+    if ([store.street, store.town].some(value => value != null && typeof value !== "string")) {
+      reject("Unrecognized Żabka address");
+    }
     stats[locator ? "locatorRows" : "legacyRows"] += 1;
     stats.candidateRows += 1;
     const row = [locator ? store.locationId : store.storeId, Number(store.lat), Number(store.lon),
@@ -55,9 +64,10 @@ export function buildOfficialCatalog(official, { previousCount, normalizeHours }
   }
   const uniqueIds = new Set(rows.map((row) => row[0]));
   if (rows.length < 10_000 || uniqueIds.size !== rows.length) {
-    reject(`Refusing suspicious catalog: ${rows.length} rows, ${uniqueIds.size} unique IDs`);
+    reject(`Refusing suspicious catalog: ${rows.length} rows, ${uniqueIds.size} unique IDs`, "quality");
   }
-  if (rows.length < previousCount * 0.9) reject(`Refusing catalog shrink from ${previousCount} to ${rows.length}`);
+  if (rows.length < previousCount * 0.98) reject(`Refusing catalog shrink from ${previousCount} to ${rows.length}`, "quality");
+  if (previousRows) Object.assign(stats, checkOfficialCoverage(rows, previousRows));
   rows.sort((lhs, rhs) => lhs[0].localeCompare(rhs[0], "pl"));
   return { rows, stats };
 }
@@ -65,17 +75,18 @@ export function buildOfficialCatalog(official, { previousCount, normalizeHours }
 // A successful HTTP response can still contain a partial catalog. Validate inside
 // the retry boundary, before the caller is allowed to replace any published files.
 export async function fetchOfficialCatalog({
-  previousCount, normalizeHours, fetchImpl = fetch,
+  previousRows, previousCount, previousModifiedAt, normalizeHours, fetchImpl = fetch,
   retryDelaysMs = [5_000, 15_000, 45_000],
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   onRetry = console.warn, now = Date.now, timeoutMs = 30_000
 }) {
+  let qualityFailure;
   for (let attempt = 0; attempt <= retryDelaysMs.length; attempt += 1) {
     const url = new URL(officialURL);
     if (attempt) url.searchParams.set("_zabhop_retry", `${now()}-${attempt}`);
-    let permanentHTTPError = false;
+    let retryAfter = 0;
     try {
-      const response = await fetchImpl(url.toString(), {
+      const response = await readSource(() => fetchImpl(url.toString(), {
         signal: AbortSignal.timeout(timeoutMs),
         headers: {
           Accept: "application/json",
@@ -83,24 +94,24 @@ export async function fetchOfficialCatalog({
           "User-Agent": "ZabHop catalog refresh (https://github.com/jakiesluchawki/zabhop)",
           ...(attempt ? { "Cache-Control": "no-cache", Pragma: "no-cache" } : {})
         }
-      });
+      }));
       if (!response.ok) {
-        permanentHTTPError = !retryableStatuses.has(response.status);
+        const hint = response.headers?.get("retry-after")?.trim();
+        if (hint) retryAfter = /^\d+$/.test(hint) ? Number(hint) * 1000 : Date.parse(hint) - now();
         await response.body?.cancel();
-        throw new Error(`Official Żabka feed returned HTTP ${response.status}`);
+        throw new CatalogSourceError(retryableStatuses.has(response.status) ? "network" : "schema",
+          `Official Żabka feed returned HTTP ${response.status}`);
       }
-      let official;
-      try {
-        official = await response.json();
-      } catch (error) {
-        if (error instanceof SyntaxError) throw new Error("Official Żabka feed returned invalid JSON");
-        throw error;
-      }
-      const result = buildOfficialCatalog(official, { previousCount, normalizeHours });
-      return { ...result, attempts: attempt + 1 };
+      const official = await readSource(() => response.json());
+      const sourceModifiedAt = sourceVersion(response.headers?.get("last-modified"), previousModifiedAt, now());
+      const result = buildOfficialCatalog(official, { previousRows, previousCount, normalizeHours });
+      return { ...result, attempts: attempt + 1, sourceModifiedAt };
     } catch (error) {
-      if (permanentHTTPError || attempt === retryDelaysMs.length) throw error;
-      const delay = retryDelaysMs[attempt];
+      if (!(error instanceof CatalogSourceError)) throw error;
+      if (error.kind === "schema") throw error;
+      if (error.kind === "quality") qualityFailure = error;
+      if (attempt === retryDelaysMs.length || retryAfter > 90_000) throw qualityFailure || error;
+      const delay = Math.max(retryDelaysMs[attempt], retryAfter || 0);
       // Only aggregate validation diagnostics, never raw source records or contacts.
       onRetry(`Official Żabka feed attempt ${attempt + 1} failed: ${error.message}; retrying in ${delay / 1000}s`);
       await sleep(delay);

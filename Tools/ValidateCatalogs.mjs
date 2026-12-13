@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { hasOpeningHours } from "./catalog-quality.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const minimumStoreCount = 10_000;
@@ -49,6 +50,11 @@ function validateDefinition(definition) {
   if (manifest.schemaVersion !== 1) fail(`${definition.name}: unsupported manifest schema`);
   if (manifest.catalogPath !== definition.catalog) fail(`${definition.name}: manifest catalog path mismatch`);
   if (!Number.isFinite(Date.parse(manifest.generatedAt))) fail(`${definition.name}: invalid generatedAt timestamp`);
+  if (manifest.sourceModifiedAt !== undefined && (typeof manifest.sourceModifiedAt !== "string"
+      || !Number.isFinite(Date.parse(manifest.sourceModifiedAt))
+      || Date.parse(manifest.sourceModifiedAt) > Date.parse(manifest.generatedAt) + 300_000)) {
+    fail(`${definition.name}: invalid source timestamp`);
+  }
   if (!Number.isInteger(manifest.storeCount) || manifest.storeCount !== rows.length) {
     fail(`${definition.name}: manifest store count does not match catalog`);
   }
@@ -70,6 +76,14 @@ function validateDefinition(definition) {
     const latitude = isArray ? row[1] : row.lat;
     const longitude = isArray ? row[2] : row.lon;
     const hours = isArray ? row[5] : row.hours;
+    if (isArray ? row.length !== 6
+      : typeof row.name !== "string" || !row.name.trim() || typeof row.chain !== "string"
+        || !row.chain.trim() || (row.holidaysClosed != null && typeof row.holidaysClosed !== "boolean")) {
+      fail(`${definition.name}: invalid store fields for ${id}`);
+    }
+    if (typeof (isArray ? row[3] : row.street) !== "string" || typeof (isArray ? row[4] : row.town) !== "string") {
+      fail(`${definition.name}: invalid address for ${id}`);
+    }
     if (typeof id !== "string" || id.length === 0) fail(`${definition.name}: missing store identifier`);
     if (ids.has(id)) fail(`${definition.name}: duplicate store identifier ${id}`);
     ids.add(id);
@@ -78,7 +92,7 @@ function validateDefinition(definition) {
       fail(`${definition.name}: invalid coordinates for ${id}`);
     }
     validateHours(hours, `${definition.name} ${id}`);
-    if (Array.isArray(hours)) confirmedHours += 1;
+    if (hasOpeningHours(hours)) confirmedHours += 1;
   }
 
   return {

@@ -6,6 +6,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { CatalogSourceError, hasOpeningHours, osmTimestamp, readSource, sourceVersion } from "./catalog-quality.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..");
@@ -13,9 +14,9 @@ const require = createRequire(import.meta.url);
 const { parseOsmOpeningHours } = require(path.join(root, "store-hours.js"));
 
 const minimumStoreCount = 10_000;
-const maximumShrinkRatio = 0.1;
-const minimumKnownHoursRatio = 0.75;
-const minimumChainRetentionRatio = 0.7;
+const maximumShrinkRatio = 0.05;
+const minimumKnownHoursRatio = 0.9;
+const minimumChainRetentionRatio = 0.8;
 const overpassQueryTimeoutSeconds = 60;
 // Every provider needs time to finish the query and transfer its response.
 const requestTimeoutMs = (overpassQueryTimeoutSeconds + 15) * 1_000;
@@ -25,6 +26,7 @@ const minimumRateLimitRetryDelayMs = 5_000;
 const maximumRateLimitRetryDelayMs = 60_000;
 const interBatchDelayMs = 2_000;
 const retryRounds = 2;
+const overpassBudgetMs = 18 * 60_000;
 const publicCatalogPath = path.join(root, "other-stores.json");
 const bundledCatalogPath = path.join(root, "ZabHop", "Resources", "other-stores.json");
 const manifestPath = path.join(root, "other-stores-manifest.json");
@@ -51,7 +53,7 @@ const chainDefinitions = [
 
 export const overpassChainBatches = [
   { chain: "Kaufland", values: ["Kaufland"] },
-  { chain: "Auchan", values: ["Auchan", "AUCHAN", "Auchan Supermarket", "Auchan Easy", "Easy Auchan"] },
+  { chain: "Auchan", values: ["Auchan", "AUCHAN", "Auchan Supermarket", "Auchan Easy", "Easy Auchan", "Moje Auchan"] },
   { chain: "ALDI", values: ["ALDI", "Aldi", "ALDI Nord", "Aldi Market"] },
   { chain: "SPAR", values: ["SPAR", "Spar", "SPAR Express", "Spar Express", "EUROSPAR", "Eurospar", "INTERSPAR", "Spar Mini"] },
   { chain: "Carrefour", values: ["Carrefour", "Carrefour Express", "Carrefour express", "Carrefour Market", "Carrefour Bio"] },
@@ -59,7 +61,7 @@ export const overpassChainBatches = [
   { chain: "Stokrotka", values: ["Stokrotka", "stokrotka", "Stokrotka Market", "Stokrotka Express", "Stokrotka Optima", "Stokrotka Supermarket"] },
   { chain: "Lidl", values: ["Lidl", "LIDL", "Lidl Outlet"] },
   { chain: "Delikatesy Centrum", values: ["Delikatesy Centrum", "delikatesy centrum"] },
-  { chain: "Lewiatan", values: ["Lewiatan", "lewiatan", "PSH Lewiatan", "Lewiatan Express", "Lewiatan express", "Lewiatan Market"] },
+  { chain: "Lewiatan", values: ["Lewiatan", "lewiatan", "PSH Lewiatan", "Lewiatan Express", "Lewiatan express", "Lewiatan Market", "Mini Lewiatan"] },
   { chain: "Dino", values: ["Dino", "DINO", "Dino Market", "Dino market"] },
   { chain: "Biedronka", values: ["Biedronka", "BIEDRONKA", "Biedronka Outlet"] }
 ];
@@ -77,6 +79,14 @@ export function buildOverpassQuery(batch) {
       `  nwr["shop"]["name"="${safe}"](${candidateBounds});`
     ];
   });
+  // Stores found in an extract may have a nonstandard local name but no
+  // indexed brand tag. Re-query their IDs, never copy last week's data.
+  for (const [prefix, type] of [["n", "node"], ["w", "way"], ["r", "relation"]]) {
+    const ids = (batch.recheck || [])
+      .filter(id => new RegExp("^osm-" + prefix + "-[1-9][0-9]{0,15}$").test(id))
+      .map(id => id.slice(6));
+    if (ids.length) statements.push(`  ${type}(id:${[...new Set(ids)].join(",")});`);
+  }
 
   return `[out:json][timeout:${overpassQueryTimeoutSeconds}];
 area["ISO3166-1"="PL"]["admin_level"="2"]->.poland;
@@ -125,14 +135,40 @@ export function osmId(element) {
 }
 
 export function detectChain(tags) {
-  const candidates = [tags?.brand, tags?.name, tags?.operator]
-    .map(clean)
-    .filter(Boolean);
+  const name = clean(tags?.name);
+  const brand = clean(tags?.brand);
+  // An operator may run several brands; a store in a gallery is not the gallery.
+  const candidates = brand || name ? [brand, name] : [clean(tags?.operator)];
   for (const candidate of candidates) {
-    const definition = chainDefinitions.find(([, pattern]) => pattern.test(candidate));
+    const value = candidate.replace(/^(?:mini|moje|easy|bio|psh|market|supermarket|sklep(?: spożywczy)?|delikatesy(?= spar| stokrotka))[ -]+/i, "");
+    const definition = chainDefinitions.find(([, pattern]) => value.search(pattern) === 0);
     if (definition) return definition[0];
   }
   return null;
+}
+
+// Shared by Overpass and the broader Poland extract. In particular, never
+// turn "Lombard Dino" or a hairdresser in Kaufland into a supermarket.
+export function groceryChain(tags) {
+  const shop = clean(tags?.shop).toLowerCase();
+  const food = shop.split(";").some(type => /^(?:supermarket|convenience|grocery|general|discount|food|hypermarket|deli)$/.test(type.trim()));
+  if (!food && shop !== "yes") return null;
+  const name = clean(tags.name), brand = clean(tags.brand);
+  if (/^(?:fast_food|restaurant|cafe|bar|pub)$/i.test(clean(tags.amenity))) return null;
+  if (/^(?:żabka\b|lombard\b|fryzjer|kwiaciarnia\b|galeria\b|centrum handlowe\b|park handlowy\b)/i.test(name)) return null;
+  const identify = value => detectChain({ name: value }) ||
+    (food && /^(?:sklep\b.*|[\p{L} -]+[- ])["„]?(?:lewiatan|stokrotka)["”]?$/iu.test(value)
+      ? (/lewiatan/i.test(value) ? "Lewiatan" : "Stokrotka") : null);
+  const named = identify(name), branded = identify(brand);
+  if (named && branded && named !== branded) return null;
+  if (brand && !branded) {
+    // Fuel brands can also be the site operator of a separately named shop.
+    if (/^easy auchan$/i.test(name) && /^bp$/i.test(brand)) return "Auchan";
+    if (/^spar express$/i.test(name) && /^avia$/i.test(brand)) return "SPAR";
+    return null;
+  }
+  if (shop === "yes" && !branded && !overpassChainBatches.some(batch => batch.values.includes(name))) return null;
+  return branded || named;
 }
 
 export function isClearlyUnavailable(element, snapshotAt) {
@@ -196,40 +232,55 @@ function countByChain(rows) {
 export function validateCatalog(rows, previousRows) {
   if (!Array.isArray(previousRows)) throw new Error("Existing other-store catalog is not an array");
   if (rows.length < minimumStoreCount) {
-    throw new Error(`Refusing suspicious other-store catalog: only ${rows.length} stores`);
+    throw new CatalogSourceError("quality", `Refusing suspicious other-store catalog: only ${rows.length} stores`);
   }
   if (rows.length < previousRows.length * (1 - maximumShrinkRatio)) {
-    throw new Error(`Refusing catalog shrink from ${previousRows.length} to ${rows.length}`);
+    throw new CatalogSourceError("quality", `Refusing catalog shrink from ${previousRows.length} to ${rows.length}`);
   }
 
   const identifiers = new Set(rows.map((row) => row.id));
-  if (identifiers.size !== rows.length) throw new Error("Refusing duplicate OSM store identifiers");
+  if (identifiers.size !== rows.length) throw new CatalogSourceError("quality", "Refusing duplicate OSM store identifiers");
+  const missing = previousRows.filter(row => row.id && !identifiers.has(row.id)).length;
+  if (missing > previousRows.length * 0.03) {
+    throw new CatalogSourceError("quality", "Refusing loss of " + missing + " previous OSM stores");
+  }
+  for (const field of ["street", "town"]) {
+    const before = previousRows.filter(row => row[field]).length;
+    const after = rows.filter(row => row[field]).length;
+    if (after < before * 0.95) throw new CatalogSourceError("quality", "Refusing loss of OSM " + field + " coverage");
+  }
 
-  const previousHours = previousRows.filter((row) => Array.isArray(row.hours)).length;
-  const currentHours = rows.filter((row) => Array.isArray(row.hours)).length;
+  const previousHours = previousRows.filter((row) => hasOpeningHours(row.hours)).length;
+  const currentHours = rows.filter((row) => hasOpeningHours(row.hours)).length;
   if (previousHours && currentHours < previousHours * minimumKnownHoursRatio) {
-    throw new Error(`Refusing opening-hours coverage shrink from ${previousHours} to ${currentHours}`);
+    throw new CatalogSourceError("quality", `Refusing opening-hours coverage shrink from ${previousHours} to ${currentHours}`);
   }
 
   const previousChains = countByChain(previousRows);
   const currentChains = countByChain(rows);
+  const previousSchedules = countByChain(previousRows.filter(row => hasOpeningHours(row.hours)));
+  const currentSchedules = countByChain(rows.filter(row => hasOpeningHours(row.hours)));
   for (const [chain, previousCount] of previousChains) {
     if (previousCount < 100) continue;
     const currentCount = currentChains.get(chain) || 0;
     if (currentCount < previousCount * minimumChainRetentionRatio) {
-      throw new Error(`Refusing suspicious ${chain} shrink from ${previousCount} to ${currentCount}`);
+      throw new CatalogSourceError("quality", `Refusing suspicious ${chain} shrink from ${previousCount} to ${currentCount}`);
+    }
+    const before = previousSchedules.get(chain) || 0;
+    if (before >= 30 && (currentSchedules.get(chain) || 0) < before * minimumChainRetentionRatio) {
+      throw new CatalogSourceError("quality", "Refusing loss of " + chain + " opening hours");
     }
   }
 }
 
-export function catalogFromSnapshot(snapshot, previousRows) {
+export function catalogFromSnapshot(snapshot, previousRows, now = Date.now()) {
   if (!snapshot || !Array.isArray(snapshot.elements)) {
     throw new Error("Overpass response does not contain an elements array");
   }
-  if (snapshot.remark) throw new Error(`Overpass returned an incomplete response: ${snapshot.remark}`);
-  const timestamp = Date.parse(snapshot.osm3s?.timestamp_osm_base || "");
-  const snapshotAt = Number.isFinite(timestamp) ? timestamp : Date.now();
+  if (snapshot.remark) throw new CatalogSourceError("quality", "Overpass returned an incomplete response");
+  const snapshotAt = osmTimestamp(snapshot.osm3s?.timestamp_osm_base, now);
   const rows = [];
+  const previousById = new Map(previousRows.map(row => [row.id, row]));
   const summary = {
     sourceElements: snapshot.elements.length,
     removedUnavailable: 0,
@@ -252,18 +303,22 @@ export function catalogFromSnapshot(snapshot, previousRows) {
       continue;
     }
     const tags = element.tags || {};
-    const chain = detectChain(tags);
+    const chain = groceryChain(tags);
     if (!chain) {
       summary.rejectedUnknownChain += 1;
       continue;
     }
 
+    // Overpass rounds way centers to seven decimals. Preserve the previous
+    // representation when switching providers changes only the last half-unit.
+    const previous = previousById.get(id);
+    const stable = (next, old) => Math.abs(next - old) < 5.1e-8 ? old : next;
     const row = {
       id,
       name: clean(tags.name) || clean(tags.brand) || chain,
       chain,
-      lat: coordinate.latitude,
-      lon: coordinate.longitude,
+      lat: stable(coordinate.latitude, previous?.lat),
+      lon: stable(coordinate.longitude, previous?.lon),
       street: addressFor(tags),
       town: clean(tags["addr:city"])
         || clean(tags["addr:town"])
@@ -284,7 +339,7 @@ export function catalogFromSnapshot(snapshot, previousRows) {
     if (parsed) {
       row.hours = parsed.hours;
       if (parsed.holidaysClosed) row.holidaysClosed = true;
-      summary.withHours += 1;
+      if (hasOpeningHours(row.hours)) summary.withHours += 1;
     }
     rows.push(row);
   }
@@ -299,7 +354,7 @@ export function catalogFromSnapshot(snapshot, previousRows) {
   return { rows, summary, snapshotAt: new Date(snapshotAt).toISOString() };
 }
 
-export function manifestFor(rows, data, previousManifest = null) {
+export function manifestFor(rows, data, previousManifest = null, snapshotAt) {
   const sha256 = createHash("sha256").update(data).digest("hex");
   return {
     schemaVersion: 1,
@@ -308,7 +363,9 @@ export function manifestFor(rows, data, previousManifest = null) {
       : new Date().toISOString(),
     sha256,
     storeCount: rows.length,
-    catalogPath: "other-stores.json"
+    catalogPath: "other-stores.json",
+    sourceModifiedAt: previousManifest?.sha256 === sha256 ? previousManifest.sourceModifiedAt
+      : sourceVersion(snapshotAt, previousManifest?.sourceModifiedAt)
   };
 }
 
@@ -345,7 +402,7 @@ export function overpassRetryDelay(response, now = Date.now(), attempt = 0) {
   );
 }
 
-export function mergeOverpassSnapshots(results) {
+export function mergeOverpassSnapshots(results, now = Date.now()) {
   if (!Array.isArray(results) || results.length === 0) {
     throw new Error("No successful Overpass batches are available to merge");
   }
@@ -358,8 +415,7 @@ export function mergeOverpassSnapshots(results) {
       throw new Error("An Overpass batch is missing its elements array");
     }
     if (snapshot.remark) throw new Error(`Overpass returned an incomplete batch: ${snapshot.remark}`);
-    const timestamp = Date.parse(snapshot.osm3s?.timestamp_osm_base || "");
-    if (Number.isFinite(timestamp)) timestamps.push(timestamp);
+    timestamps.push(osmTimestamp(snapshot.osm3s?.timestamp_osm_base, now));
 
     for (const element of snapshot.elements) {
       const id = osmId(element);
@@ -373,7 +429,7 @@ export function mergeOverpassSnapshots(results) {
 
   return {
     osm3s: {
-      timestamp_osm_base: new Date(timestamps.length ? Math.max(...timestamps) : Date.now()).toISOString()
+      timestamp_osm_base: new Date(Math.min(...timestamps)).toISOString()
     },
     elements: [...elements.values()]
   };
@@ -382,9 +438,20 @@ export function mergeOverpassSnapshots(results) {
 export async function fetchChainBatch(batch, position, total, options = {}) {
   const endpoints = options.endpoints || configuredEndpoints();
   const fetchImplementation = options.fetchImplementation || fetch;
-  const pause = options.pause || pauseFor;
   const currentTime = options.now || Date.now;
+  class BudgetExceeded extends CatalogSourceError {}
+  let issue = "network";
+  const remaining = () => {
+    const ms = (options.deadline ?? Infinity) - currentTime();
+    if (ms <= 0) throw new BudgetExceeded(issue, "Overpass time budget exhausted; use extract");
+    return ms;
+  };
+  const pause = async delay => {
+    if (delay >= remaining()) throw new BudgetExceeded(issue, "Overpass retry exceeds time budget; use extract");
+    await (options.pause || pauseFor)(delay);
+  };
   const failures = [];
+  const query = buildOverpassQuery(batch);
 
   for (let round = 0; round < retryRounds; round += 1) {
     for (const [endpointIndex, endpoint] of endpoints.entries()) {
@@ -392,18 +459,19 @@ export async function fetchChainBatch(batch, position, total, options = {}) {
       const maximumAttempts = endpointIndex === 0 ? maximumPrimaryRateLimitRetries + 1 : 1;
 
       for (let attempt = 0; attempt < maximumAttempts; attempt += 1) {
+        const timeout = Math.min(requestTimeoutMs, remaining());
         try {
           console.log(`[${position}/${total}] Fetching ${batch.chain} from ${host}`);
-          const response = await fetchImplementation(endpoint, {
+          const response = await readSource(() => fetchImplementation(endpoint, {
             method: "POST",
             headers: {
               Accept: "application/json",
               "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
               "User-Agent": "ZabHop weekly catalog refresh (https://github.com/jakiesluchawki/zabhop)"
             },
-            body: new URLSearchParams({ data: buildOverpassQuery(batch) }),
-            signal: AbortSignal.timeout(requestTimeoutMs)
-          });
+            body: new URLSearchParams({ data: query }),
+            signal: AbortSignal.timeout(timeout)
+          }));
           if (!response.ok) {
             const shouldRetryHere = endpointIndex === 0
               && [429, 502, 503, 504].includes(response.status)
@@ -421,26 +489,24 @@ export async function fetchChainBatch(batch, position, total, options = {}) {
               continue;
             }
 
-            throw new Error(`HTTP ${response.status}`);
+            throw new CatalogSourceError("network", `HTTP ${response.status}`);
           }
           const contentType = response.headers?.get("content-type") || "";
           if (contentType && !/\bjson\b/i.test(contentType)) {
-            throw new Error(`non-JSON response (${contentType})`);
+            await response.body?.cancel();
+            throw new CatalogSourceError("network", "non-JSON response");
           }
-          let snapshot;
-          try { snapshot = await response.json(); }
-          catch (error) {
-            if (error instanceof SyntaxError) throw new Error("invalid JSON response");
-            throw error;
-          }
-          if (!Array.isArray(snapshot.elements)) throw new Error("response is missing store elements");
-          if (snapshot.elements.length === 0) throw new Error("response contains no stores for this chain");
-          if (snapshot.remark) throw new Error(`incomplete response: ${snapshot.remark}`);
+          const snapshot = await readSource(() => response.json());
+          if (!Array.isArray(snapshot?.elements)) throw new CatalogSourceError("quality", "response is missing store elements");
+          if (snapshot.elements.length === 0) throw new CatalogSourceError("quality", "response contains no stores for this chain");
+          if (snapshot.remark) throw new CatalogSourceError("quality", "incomplete response");
+          osmTimestamp(snapshot.osm3s?.timestamp_osm_base, currentTime());
           console.log(`[${position}/${total}] ${batch.chain}: ${snapshot.elements.length} OpenStreetMap records`);
           return { chain: batch.chain, source: endpoint, snapshot };
         } catch (error) {
-          const code = error.cause?.code || error.code;
-          const reason = `${host}: ${error.message}${code ? ` (${code})` : ""}`;
+          if (!(error instanceof CatalogSourceError) || error instanceof BudgetExceeded) throw error;
+          if (error.kind === "quality") issue = "quality";
+          const reason = `${host}: ${error.message}`;
           failures.push(reason);
           console.warn(`OpenStreetMap batch ${batch.chain} failed; ${reason}`);
           break;
@@ -454,7 +520,7 @@ export async function fetchChainBatch(batch, position, total, options = {}) {
     }
   }
 
-  throw new Error(`Every Overpass provider failed for ${batch.chain}: ${failures.join("; ")}`);
+  throw new CatalogSourceError(issue, `Every Overpass provider failed for ${batch.chain}: ${failures.join("; ")}`);
 }
 
 export async function fetchOverpassBatches(options = {}) {
@@ -462,24 +528,32 @@ export async function fetchOverpassBatches(options = {}) {
   const fetchBatch = options.fetchBatch || fetchChainBatch;
   const pause = options.pause || pauseFor;
   const batchDelay = options.batchDelayMs ?? interBatchDelayMs;
+  const now = options.now || Date.now;
+  const deadline = now() + (options.budgetMs ?? overpassBudgetMs);
   const results = [];
 
   for (const [index, batch] of batches.entries()) {
+    if (now() + (index ? batchDelay : 0) >= deadline) {
+      throw new CatalogSourceError("network", "Overpass time budget exhausted; use extract");
+    }
     if (index > 0) await pause(batchDelay);
-    results.push(await fetchBatch(batch, index + 1, batches.length));
+    const recheck = (options.previousRows || [])
+      .filter(row => row.chain === batch.chain && !batch.values.includes(row.name))
+      .map(row => row.id);
+    results.push(await fetchBatch({ ...batch, recheck }, index + 1, batches.length, { ...options, deadline }));
   }
 
   return results;
 }
 
-async function loadSnapshot() {
+async function loadSnapshot(previousRows) {
   const localPath = process.env.ZABHOP_OVERPASS_INPUT;
   if (localPath) return {
     source: localPath,
     snapshot: JSON.parse(fs.readFileSync(localPath, "utf8"))
   };
 
-  const results = await fetchOverpassBatches();
+  const results = await fetchOverpassBatches({ previousRows });
 
   return {
     source: [...new Set(results.map((result) => result.source))].join(", "),
@@ -492,25 +566,28 @@ async function loadSnapshot() {
   };
 }
 
-export async function refreshCatalog() {
+export async function refreshCatalog({ dryRun = false } = {}) {
   const previousRows = JSON.parse(fs.readFileSync(publicCatalogPath, "utf8"));
   const previousManifest = fs.existsSync(manifestPath)
     ? JSON.parse(fs.readFileSync(manifestPath, "utf8"))
     : null;
-  const { source, snapshot, batches } = await loadSnapshot();
+  const { source, snapshot, batches } = await loadSnapshot(previousRows);
   const { rows, summary, snapshotAt } = catalogFromSnapshot(snapshot, previousRows);
   const data = Buffer.from(JSON.stringify(rows));
-  const manifest = manifestFor(rows, data, previousManifest);
+  const manifest = manifestFor(rows, data, previousManifest, snapshotAt);
 
-  fs.writeFileSync(publicCatalogPath, data);
-  fs.writeFileSync(bundledCatalogPath, data);
-  fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  if (!dryRun) {
+    fs.writeFileSync(publicCatalogPath, data);
+    fs.writeFileSync(bundledCatalogPath, data);
+    fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  }
 
   console.log(JSON.stringify({
     source,
     ...(batches ? { batches } : {}),
     snapshotAt,
-    publishedRows: rows.length,
+    dryRun,
+    candidateRows: rows.length,
     bytes: data.length,
     coveragePercent: Number((summary.withHours / rows.length * 100).toFixed(1)),
     ...summary,
@@ -533,6 +610,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       snapshotAt: result.snapshot.osm3s?.timestamp_osm_base || null
     }, null, 2));
   } else {
-    await refreshCatalog();
+    const dryRun = process.argv.includes("--dry-run");
+    try {
+      await refreshCatalog({ dryRun });
+    } catch (error) {
+      if (!(error instanceof CatalogSourceError) || !process.argv.includes("--source-exit-code") || dryRun) throw error;
+      console.error(error.message);
+      process.exitCode = error.kind === "network" ? 75 : 65;
+    }
   }
 }

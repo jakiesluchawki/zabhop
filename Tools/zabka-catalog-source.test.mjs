@@ -110,6 +110,25 @@ test("persistent partial catalogs exhaust four attempts without lowering the gua
   assert.equal(new Set(h.calls.map(({ url }) => url)).size, 4);
 });
 
+test("a later outage cannot downgrade evidence of an incomplete source", async () => {
+  const h = harness([ok(feed(6485)), { ok: false, status: 503 }]);
+  await assert.rejects(h.run(), { kind: "quality" });
+  assert.equal(h.calls.length, 4);
+});
+
+test("a stale cached feed cannot roll back a newer official snapshot", async () => {
+  const previousModifiedAt = "2026-12-10T07:00:00Z";
+  const now = () => Date.parse("2026-12-12T12:00:00Z");
+  const dated = value => ({ ...ok(), headers: new Headers({ "Last-Modified": value }) });
+  const h = harness([dated("Wed, 09 Dec 2026 10:00:00 GMT"), dated("Sat, 12 Dec 2026 10:02:03 GMT")],
+    { previousModifiedAt, now });
+  assert.equal((await h.run()).sourceModifiedAt, "2026-12-12T10:02:03.000Z");
+  assert.equal(h.calls.length, 2);
+  for (const response of [ok(), dated("bad value"), dated("Wed, 16 Dec 2026 10:00:00 GMT")]) {
+    await assert.rejects(harness([response], { now, previousModifiedAt, retryDelaysMs: [] }).run(), { kind: "quality" });
+  }
+});
+
 test("rejects significant shrink, invalid shapes, duplicate IDs and invalid coordinates", () => {
   assert.throws(() => buildOfficialCatalog(feed(11_000), options), /shrink/);
   assert.throws(() => buildOfficialCatalog({}, options), /not an array/);
@@ -141,7 +160,7 @@ test("retries transient HTTP and network errors, but not HTTP 404", async () => 
     assert.equal((await h.run()).attempts, 2);
     assert.equal(cancelled, true);
   }
-  assert.equal((await harness([new Error("network unavailable"), ok()]).run()).attempts, 2);
+  assert.equal((await harness([new TypeError("fetch failed"), ok()]).run()).attempts, 2);
   const h = harness([{ ok: false, status: 404 }]);
   await assert.rejects(h.run(), /HTTP 404/);
   assert.equal(h.calls.length, 1);
@@ -156,13 +175,51 @@ test("invalid JSON is retried without leaking source snippets to logs", async ()
   await assert.rejects(harness([bad]).run(), /invalid JSON/);
 });
 
+test("respects throttling without polling through a long Retry-After or retrying a broken parser", async () => {
+  const limited = value => new Response(null, { status: 429, headers: { "Retry-After": value } });
+  const retry = harness([limited("12"), ok()]);
+  assert.equal((await retry.run()).attempts, 2);
+  assert.deepEqual(retry.delays, [12_000]);
+  const busy = harness([limited("600")]);
+  await assert.rejects(busy.run(), { kind: "network" });
+  assert.equal(busy.calls.length, 1);
+  const broken = harness([ok()], { normalizeHours() { throw new Error("parser bug"); } });
+  await assert.rejects(broken.run(), /parser bug/);
+  assert.equal(broken.calls.length, 1);
+  const changed = harness([ok([{ newFormat: true }])]);
+  await assert.rejects(changed.run(), { kind: "schema" });
+  assert.equal(changed.calls.length, 1);
+});
+
+test("rejects ambiguous visibility flags and malformed address fields", () => {
+  for (const patch of [{ isVisible: "maybe" }, { locatorPlanned: 1 }, { town: {} }, { street: ["test"] }]) {
+    assert.throws(() => buildOfficialCatalog([{ ...feed(1)[0], ...patch }], options), { kind: "schema" });
+  }
+});
+
+test("replacement stores cannot mask a lost district, missing addresses or lost schedules", () => {
+  const records = feed();
+  for (const row of records.slice(0, 40)) row.lat = 54;
+  const previousRows = buildOfficialCatalog(records, options).rows;
+  const build = (count, patch) => buildOfficialCatalog(
+    records.map((row, i) => i < count ? { ...row, ...patch } : row), { ...options, previousRows });
+  assert.throws(() => build(20, { lat: 51 }), /regional loss/);
+  assert.throws(() => build(350, { lat: 51 }), /previous locations/);
+  assert.throws(() => build(350, { town: null }), /town coverage/);
+  assert.throws(() => build(350, { street: "" }), /street coverage/);
+  assert.throws(() => build(350, { openingHours: {} }), /hours coverage/);
+  assert.throws(() => build(350, { openingHours: { sun: "09:00-20:00" } }), /weekdays coverage/);
+  const replaced = records.map((row, i) => ({ ...row, storeId: "new" + i, openingHours: { "mon-sat": "06:00-23:00" } }));
+  assert.equal(buildOfficialCatalog(replaced, { ...options, previousRows }).stats.missingLocations, 0);
+});
+
 test("rejected import leaves existing web, native and manifest files untouched", () => {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "zabhop-catalog-test-"));
   try {
     fs.mkdirSync(path.join(temp, "Tools"));
     fs.mkdirSync(path.join(temp, "ZabHop/Resources"), { recursive: true });
-    for (const file of ["Tools/RefreshZabkaCatalog.mjs", "Tools/zabka-catalog-source.mjs", "store-hours.js",
+    for (const file of ["Tools/RefreshZabkaCatalog.mjs", "Tools/zabka-catalog-source.mjs", "Tools/catalog-quality.mjs", "store-hours.js",
       "stores.json", "stores-manifest.json", "ZabHop/Resources/stores.json"]) {
       fs.copyFileSync(path.join(root, file), path.join(temp, file));
     }
@@ -175,6 +232,22 @@ test("rejected import leaves existing web, native and manifest files untouched",
     });
     assert.notEqual(run.status, 0);
     assert.match(run.stderr, /Refusing suspicious catalog/);
+    const output = path.join(temp, "actions-output");
+    const ci = (mock, args = []) => spawnSync(process.execPath, ["--input-type=module", "-e",
+      "globalThis.fetch = async () => { " + mock + " }; await import('./Tools/RefreshZabkaCatalog.mjs');",
+      "--", "--report-source-issue", ...args], {
+      cwd: temp, env: { ...process.env, GITHUB_OUTPUT: output, ZABHOP_OFFICIAL_INPUT: "" }, encoding: "utf8", timeout: 5000
+    });
+    const schema = ci("return Response.json([{ changedSchema: true }])");
+    assert.equal(schema.status, 0, schema.stderr);
+    assert.match(schema.stderr, /Unrecognized/);
+    assert.equal(fs.readFileSync(output, "utf8"), "issue=schema\n");
+    const limited = ci("return new Response(null, {status: 429, headers: {'Retry-After': '600'}})");
+    assert.equal(limited.status, 0, limited.stderr);
+    assert.equal(fs.readFileSync(output, "utf8"), "issue=schema\nissue=network\n");
+    assert.equal(ci("throw new Error('broken import')").status, 1);
+    assert.equal(ci("return Response.json({})", ["--dry-run"]).status, 1);
+    assert.equal(fs.readFileSync(output, "utf8"), "issue=schema\nissue=network\n");
     protectedFiles.forEach((file, i) => assert.deepEqual(fs.readFileSync(path.join(temp, file)), before[i]));
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });

@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: zabhop-catalog-write
@@ -25,12 +26,26 @@ jobs:
         with:
           node-version: 22
       - name: Verify catalog recovery safeguards
-        run: node --test Tools/zabka-catalog-source.test.mjs
+        run: |
+          node --test Tools/zabka-catalog-source.test.mjs Tools/catalog-recovery.test.mjs
+          node Tools/ValidateCatalogs.mjs --zabka
       - name: Build and validate catalog
-        run: node Tools/RefreshZabkaCatalog.mjs
+        id: source
+        run: node Tools/RefreshZabkaCatalog.mjs --report-source-issue
+      - name: Confirm no partial update
+        if: steps.source.outputs.issue != ''
+        run: git diff --exit-code --quiet HEAD -- stores.json stores-manifest.json ZabHop/Resources/stores.json
+      - name: "Catalog source issue: ${{ steps.source.outputs.issue }}"
+        if: steps.source.outputs.issue != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ steps.source.outputs.issue }}
+        run: node Tools/catalog-recovery.mjs zabka "$ISSUE"
       - name: Verify the public manifest and bundled iOS catalog
+        if: steps.source.outputs.issue == ''
         run: node Tools/ValidateCatalogs.mjs --zabka
       - name: Commit changed catalog
+        if: steps.source.outputs.issue == ''
         run: |
           if git diff --quiet -- stores.json stores-manifest.json ZabHop/Resources/stores.json; then
             echo "Catalog unchanged"

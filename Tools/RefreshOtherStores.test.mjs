@@ -13,6 +13,7 @@ import {
   defaultEndpoints,
   fetchChainBatch,
   fetchOverpassBatches,
+  groceryChain,
   hasFreshAllDayEvidence,
   isClearlyUnavailable,
   manifestFor,
@@ -36,6 +37,10 @@ function element(id, tags = {}) {
   };
 }
 
+function fresh(elements) {
+  return { osm3s: { timestamp_osm_base: new Date().toISOString() }, elements };
+}
+
 function snapshotWith(overrides = []) {
   const elements = Array.from({ length: 10_020 }, (_, index) => element(index + 1, {
     opening_hours: "Mo-Sa 06:00-22:00; Su off"
@@ -52,6 +57,84 @@ test("recognizes supported chains, coordinates and stable OSM IDs", () => {
   assert.equal(detectChain({ name: "Dinozaur zabawki" }), null);
   assert.equal(osmId({ type: "way", id: 123 }), "osm-w-123");
   assert.equal(osmId({ type: "relation", id: 321 }), "osm-r-321");
+});
+
+test("only food stores can be matched; misleading names and an operator's other brands are not chains", () => {
+  for (const tags of [
+    { name: "Lombard Dino" }, { name: "Fryzjer męski Hair Factory", shop: "hairdresser", brand: "Kaufland" },
+    { name: "Kwiaciarnia Stokrotka", shop: "florist" }, { name: "Orange Kraków Kaufland", shop: "mobile_phone" },
+    { name: "Centrum Handlowe Auchan", shop: "mall" }, { name: "Żabka", operator: "Carrefour" },
+    { name: "Żabka", brand: "Lewiatan" }, { name: "Dino", brand: "Other brand" },
+    { name: "Niepowiązany sklep", operator: "Kaufland" }, { name: "Stokrotka", shop: "florist" }
+  ]) assert.equal(groceryChain({ shop: "supermarket", ...tags }), null, tags.name);
+  for (const [name, chain] of [["Moje Auchan", "Auchan"], ["Mini Lewiatan", "Lewiatan"],
+    ["Dino Market", "Dino"], ["Sklep spożywczy Lewiatan", "Lewiatan"], ["SPAR Express", "SPAR"],
+    ['Sklep Spożywczy "Lewiatan"', "Lewiatan"], ["Delikatesy Stokrotka", "Stokrotka"]]) {
+    assert.equal(groceryChain({ shop: "convenience", name }), chain);
+  }
+  assert.equal(groceryChain({ name: "Easy Auchan", shop: "convenience", brand: "BP" }), "Auchan");
+  assert.equal(groceryChain({ name: "Spar Express", shop: "convenience", brand: "Avia" }), "SPAR");
+  assert.equal(groceryChain({ name: "Lidl", shop: "supermarket;general" }), "Lidl");
+  assert.equal(groceryChain({ name: "Biedronka", brand: "Delikatesy Centrum", shop: "supermarket" }), null);
+  assert.equal(groceryChain({ name: "Bar Burger", brand: "Lewiatan", shop: "convenience", amenity: "fast_food" }), null);
+  for (const { chain, values } of overpassChainBatches) {
+    for (const name of values) assert.equal(groceryChain({ shop: "supermarket", name }), chain, name);
+  }
+});
+
+test("re-checks prior local variants by numeric OSM IDs, never reuses raw names or obsolete rows", async () => {
+  const batches = overpassChainBatches.filter(b => b.chain === "Lewiatan");
+  const previousRows = [
+    { chain: "Lewiatan", name: "Lewiatan", id: "osm-n-4" },
+    { chain: "Lewiatan", name: "Lewiatan markowy", id: "osm-n-25" },
+    { chain: "Lewiatan", name: "Lewiatan marki", id: "osm-n-25" },
+    { chain: "Lewiatan", name: "Sezam-Lewiatan", id: "osm-w-56" },
+    { chain: "Lewiatan", name: "Lewiatan Bukowo", id: "osm-r-78" },
+    { chain: "Lewiatan", name: "Untrusted", id: "osm-n-123);out;" },
+    { chain: "Dino", name: "Dino Krasocin", id: "osm-n-300" }
+  ];
+  const [result] = await fetchOverpassBatches({ batches, previousRows,
+    fetchBatch: async batch => ({ query: buildOverpassQuery(batch), snapshot: fresh([element(4)]) }) });
+  assert.match(result.query, /node\(id:25\);/);
+  assert.match(result.query, /way\(id:56\);/);
+  assert.match(result.query, /relation\(id:78\);/);
+  assert.doesNotMatch(result.query, /Bukowo|Sezam|Untrusted|123|300|id:4\)/);
+  assert.deepEqual(result.snapshot.elements.map(e => e.id), [4]);
+});
+
+test("only provider rounding noise is ignored when the same store has moved", () => {
+  const source = snapshotWith();
+  const original = catalogFromSnapshot(source, [], snapshotAt).rows;
+  source.elements[0].lat += 5e-8;
+  source.elements[1].lon -= 5e-8;
+  assert.deepEqual(catalogFromSnapshot(source, original, snapshotAt).rows, original);
+  source.elements[0].lat += 0.0001;
+  assert.equal(catalogFromSnapshot(source, original, snapshotAt).rows.find(r => r.id === "osm-n-1").lat, source.elements[0].lat);
+});
+
+test("fresh batches cannot conceal a stale, missing or future snapshot", () => {
+  const good = { osm3s: { timestamp_osm_base: snapshotTimestamp }, elements: [element(1)] };
+  for (const timestamp of [undefined, "invalid", "2026-08-19T10:00:00Z", "2026-08-24T10:00:00Z"]) {
+    const bad = { osm3s: { timestamp_osm_base: timestamp }, elements: [element(2)] };
+    assert.throws(() => mergeOverpassSnapshots([bad, good], snapshotAt), { kind: "quality" });
+    assert.throws(() => catalogFromSnapshot(bad, [], snapshotAt), { kind: "quality" });
+  }
+});
+
+test("a single deadline bounds requests, backoff and the delay between chains", async () => {
+  let time = snapshotAt;
+  let count = 0;
+  const options = { budgetMs: 5_000, now: () => time, pause: assert.fail,
+    endpoints: ["https://primary.example/api/interpreter"] };
+  await assert.rejects(fetchOverpassBatches({ ...options, fetchImplementation: async () => {
+    count++;
+    return new Response(null, { status: 502 });
+  } }), /exceeds time budget/);
+  assert.equal(count, 1);
+  await assert.rejects(fetchOverpassBatches({ ...options, fetchBatch: async () => {
+    time += 4_000;
+    return { snapshot: fresh([element(1)]) };
+  } }), /time budget exhausted/);
 });
 
 test("uses independent default operators instead of retrying the private.coffee alias", () => {
@@ -75,7 +158,7 @@ test("HTML error pages with HTTP 200 are rejected before selecting a healthy bac
     endpoints, pause: async () => {},
     fetchImplementation: async (endpoint) => endpoint === endpoints[0]
       ? new Response("<html>database unavailable</html>", { headers: { "Content-Type": "text/html" } })
-      : Response.json({ elements: [element(1)] })
+      : Response.json(fresh([element(1)]))
   });
   assert.equal(result.source, endpoints[1]);
 });
@@ -132,7 +215,7 @@ test("gives backup providers the full server timeout plus response-transfer time
     fetchImplementation: async (endpoint, request) => {
       requests.push(request);
       if (endpoint === endpoints[0]) throw new DOMException("Timed out", "TimeoutError");
-      return Response.json({ elements: [element(1, { name: "SPAR" })] });
+      return Response.json(fresh([element(1, { name: "SPAR" })]));
     },
     pause: async () => {}
   });
@@ -158,7 +241,7 @@ test("rejects incomplete, malformed and empty success responses before falling b
       endpoints,
       fetchImplementation: async (endpoint) => {
         calls.push(endpoint);
-        return Response.json(endpoint === endpoints[0] ? invalid : { elements: [element(2)] });
+        return Response.json(endpoint === endpoints[0] ? invalid : fresh([element(2)]));
       },
       pause: async () => {}
     });
@@ -190,7 +273,7 @@ test("a partial timeout response cannot overwrite either catalog or its manifest
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   fs.mkdirSync(path.join(temporaryRoot, "Tools"));
   fs.mkdirSync(path.join(temporaryRoot, "ZabHop", "Resources"), { recursive: true });
-  for (const file of ["Tools/RefreshOtherStores.mjs", "store-hours.js"]) {
+  for (const file of ["Tools/RefreshOtherStores.mjs", "Tools/catalog-quality.mjs", "store-hours.js"]) {
     fs.copyFileSync(path.join(root, file), path.join(temporaryRoot, file));
   }
   const originalFiles = new Map([
@@ -211,9 +294,33 @@ test("a partial timeout response cannot overwrite either catalog or its manifest
   assert.equal(result.error, undefined);
   assert.equal(result.status, 1);
   assert.match(result.stderr, /incomplete response/);
+  const ci = spawnSync(process.execPath, ["Tools/RefreshOtherStores.mjs", "--source-exit-code"], {
+    cwd: temporaryRoot, env: { ...process.env, ZABHOP_OVERPASS_INPUT: input }, encoding: "utf8", timeout: 5000
+  });
+  assert.equal(ci.status, 65);
+  assert.match(ci.stderr, /incomplete response/);
+  const missing = spawnSync(process.execPath, ["Tools/RefreshOtherStores.mjs", "--source-exit-code"], {
+    cwd: temporaryRoot, env: { ...process.env, ZABHOP_OVERPASS_INPUT: input + ".missing" }, encoding: "utf8", timeout: 5000
+  });
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /ENOENT/);
   for (const [file, data] of originalFiles) {
     assert.equal(fs.readFileSync(path.join(temporaryRoot, file), "utf8"), data);
   }
+});
+
+test("overload, bad data and coding mistakes are not interchangeable failures", async () => {
+  const run = fetchImplementation => fetchChainBatch(overpassChainBatches[0], 1, 1, {
+    endpoints: ["https://primary.example"], pause: async () => {}, fetchImplementation
+  });
+  await assert.rejects(run(async () => new Response(null, { status: 503 })), { kind: "network" });
+  await assert.rejects(run(async () => Response.json({ elements: [] })), { kind: "quality" });
+  await assert.rejects(run(async () => Response.json({ elements: [element(1)] })), { kind: "quality" });
+  const bug = new ReferenceError("broken code");
+  await assert.rejects(run(async () => { throw bug; }), error => error === bug);
+  await assert.rejects(fetchOverpassBatches({ batches: [overpassChainBatches[0]], budgetMs: 2000,
+    endpoints: ["https://primary.example"], fetchImplementation: async () => Response.json({ elements: [] }),
+    pause: assert.fail }), { kind: "quality" });
 });
 
 test("honors safe Retry-After delays without busy loops or unbounded waits", () => {
@@ -243,7 +350,7 @@ test("retries primary Overpass provider after temporary throttling before using 
   const responses = [
     new Response("", { status: 429, headers: { "Retry-After": "8" } }),
     new Response("", { status: 503 }),
-    Response.json({ elements: [element(1)] })
+    Response.json(fresh([element(1)]))
   ];
 
   const result = await fetchChainBatch(batch, 1, 12, {
@@ -276,7 +383,7 @@ test("retries transient primary gateway failures before using backups", async ()
         calls.push(endpoint);
         return calls.length === 1
           ? new Response("", { status })
-          : Response.json({ elements: [element(1)] });
+          : Response.json(fresh([element(1)]));
       },
       pause: async (delay) => pauses.push(delay)
     });
@@ -300,7 +407,7 @@ test("falls back after bounded primary rate-limit retries", async () => {
       calls.push(endpoint);
       return endpoint === primary
         ? new Response("", { status: 429 })
-        : Response.json({ elements: [element(1)] });
+        : Response.json(fresh([element(1)]));
     },
     pause: async (delay) => pauses.push(delay)
   });
@@ -343,9 +450,9 @@ test("deduplicates stores returned by overlapping chain batches before final val
     osm3s: { timestamp_osm_base: "2026-08-23T08:01:00.000Z" },
     elements: [shared, element(3)]
   };
-  const merged = mergeOverpassSnapshots([{ snapshot: first }, { snapshot: second }]);
+  const merged = mergeOverpassSnapshots([{ snapshot: first }, { snapshot: second }], snapshotAt + 60_000);
   assert.equal(merged.elements.length, 3);
-  assert.equal(merged.osm3s.timestamp_osm_base, "2026-08-23T08:01:00.000Z");
+  assert.equal(merged.osm3s.timestamp_osm_base, snapshotTimestamp);
   assert.throws(() => mergeOverpassSnapshots([]), /No successful Overpass batches/);
 });
 
@@ -369,7 +476,7 @@ test("trusts 24/7 only after a recent, non-future survey", () => {
   assert.equal(hasFreshAllDayEvidence(future, snapshotAt), false);
   assert.equal(hasFreshAllDayEvidence(undated, snapshotAt), false);
 
-  const { rows, summary } = catalogFromSnapshot(snapshotWith([fresh, stale, future, undated]), []);
+  const { rows, summary } = catalogFromSnapshot(snapshotWith([fresh, stale, future, undated]), [], snapshotAt);
   assert.deepEqual(rows.find((row) => row.id === "osm-n-1").hours, Array(7).fill("0-1440"));
   for (const id of [2, 3, 4]) {
     assert.equal(Object.hasOwn(rows.find((row) => row.id === `osm-n-${id}`), "hours"), false);
@@ -386,7 +493,7 @@ test("preserves validated hours, holiday rules and structured addresses", () => 
     "addr:city": "Warszawa",
     opening_hours: "Mo-Sa 06:00-22:00; Su,PH off"
   });
-  const { rows } = catalogFromSnapshot(snapshotWith([store]), []);
+  const { rows } = catalogFromSnapshot(snapshotWith([store]), [], snapshotAt);
   const row = rows.find((candidate) => candidate.id === "osm-n-1");
   assert.equal(row.street, "Puławska 17A");
   assert.equal(row.town, "Warszawa");
@@ -408,6 +515,18 @@ test("refuses small catalogs, duplicates and suspicious data loss", () => {
   assert.throws(() => validateCatalog(rows, previousWithHours), /opening-hours coverage/);
 });
 
+test("growth elsewhere cannot conceal lost IDs, addresses or schedules at a smaller chain", () => {
+  const rows = Array.from({ length: 10_000 }, (_, i) => ({
+    id: "osm-n-" + (i + 1), chain: i < 150 ? "SPAR" : "Dino",
+    street: "Ulica 1", town: "Testowo", hours: Array(7).fill("360-1320")
+  }));
+  const changed = (count, patch) => rows.map((row, i) => i < count ? { ...row, ...patch(i) } : row);
+  assert.throws(() => validateCatalog(changed(320, i => ({ id: "osm-w-" + (i + 1) })), rows), /previous OSM stores/);
+  assert.throws(() => validateCatalog(changed(600, () => ({ town: "" })), rows), /town coverage/);
+  assert.throws(() => validateCatalog(changed(600, () => ({ street: "" })), rows), /street coverage/);
+  assert.throws(() => validateCatalog(changed(150, () => ({ hours: Array(7).fill(null) })), rows), /SPAR opening hours/);
+});
+
 test("manifest is stable for identical content and matches the iOS contract", () => {
   const rows = [{ id: "osm-n-1" }];
   const data = Buffer.from(JSON.stringify(rows));
@@ -419,4 +538,9 @@ test("manifest is stable for identical content and matches the iOS contract", ()
   assert.equal(repeated.catalogPath, "other-stores.json");
   assert.equal(repeated.storeCount, 1);
   assert.match(repeated.sha256, /^[a-f0-9]{64}$/);
+  const dated = { ...previous, sourceModifiedAt: "2026-07-12T06:00:00.000Z" };
+  assert.deepEqual(manifestFor(rows, data, dated, snapshotTimestamp), dated);
+  const changed = Buffer.from("changed");
+  assert.throws(() => manifestFor(rows, changed, dated, "2026-07-10T12:00:00Z"), { kind: "quality" });
+  assert.equal(manifestFor(rows, changed, dated, snapshotTimestamp).sourceModifiedAt, snapshotTimestamp);
 });
